@@ -113,7 +113,13 @@ void verify_projection(Context ctx, std::size_t length, const std::string &suffi
   std::vector<BF> x(length * keys, BF::FromFloat(0)), y(length * values, BF::FromFloat(1));
   std::vector<BF> dy(y.size(), BF::FromFloat(0));
   std::vector<float> zeros(length, 0), ones(length, 1);
-  for (std::size_t i = 1; i < x.size(); i += 2) x[i] = BF::FromFloat(.125f);
+  // A single active lane gives exact cancellation with direct sumpool too.
+  const bool direct = suffix.empty();
+  if (direct) {
+    for (std::size_t i = keys - 1; i < x.size(); i += keys) x[i] = BF::FromFloat(1);
+  } else {
+    for (std::size_t i = 1; i < x.size(); i += 2) x[i] = BF::FromFloat(.125f);
+  }
   dy[(length - 1) * values] = BF::FromFloat(1);
   q.put(x); k.put(x); v.put(y); grad.put(dy); g.put(zeros); beta.put(ones);
   const auto data = [&](Buffer &b, std::size_t dim) {
@@ -123,13 +129,14 @@ void verify_projection(Context ctx, std::size_t length, const std::string &suffi
   const Op::Args f{data(q, keys), data(k, keys), data(v, values), gate(g), gate(beta), data(out, values)};
   const Backward::Args b{f.q, f.k, f.v, f.g, f.beta, data(grad, values), data(dq, keys),
                          data(dk, keys), data(dv, values), gate(dg), gate(db)};
-  const Policy fw{"cambricon.bang.gated_delta_rule." + suffix};
-  const Policy bw{"cambricon.bang.gated_delta_rule_backward." + suffix};
+  const Policy fw{direct ? "" : "cambricon.bang.gated_delta_rule." + suffix};
+  const Policy bw{direct ? "" : "cambricon.bang.gated_delta_rule_backward." + suffix};
   auto &registry = sdk::global_registry();
   auto forward = registry.prepare<Op>(ctx, f, {}, fw);
   auto backward = registry.prepare<Backward>(ctx, b, {}, bw);
-  require(forward.provider_id() == fw.provider_id && backward.provider_id() == bw.provider_id,
-          "expected explicit K128 projections");
+  if (!direct)
+    require(forward.provider_id() == fw.provider_id && backward.provider_id() == bw.provider_id,
+            "expected explicit K128 projections");
   require(!forward.capture_safe() && !backward.capture_safe(), "unexpected graph support");
   require(registry.prepare<Op>(ctx, f, {}).provider_id() ==
               std::string("cambricon.bang.gated_delta_rule:") + Op::hash &&
@@ -313,6 +320,8 @@ int main() try {
   ctx.stream = first.value;
   for (auto heads : {1, 13, 48})
     for (auto n : {1, 2, 15, 16, 17, 18, 31, 32, 33, 65}) verify(ctx, other, n, heads);
+  for (auto n : {1, 2, 17, 134, 157, 169, 256, 257, 283})
+    verify_projection(ctx, n, {});
   for (const auto *suffix : {"pairwise_k128", "staged_adjoint_k128"}) {
     for (auto n : {1, 15, 16, 17, 31, 32, 33, 63, 64, 65, 134})
       verify_projection(ctx, n, suffix);

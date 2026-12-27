@@ -3,7 +3,7 @@
 #include <cnrt.h>
 
 namespace infini::ops::cambricon_delta {
-enum class Projection { Direct, Pairwise, StagedAdjoint };
+enum class Projection { Direct, Pairwise, StagedAdjoint, ReplayDirect };
 inline constexpr int value_tile = 32;
 inline constexpr int key_cap = 128;
 inline constexpr int window_cap = 16;

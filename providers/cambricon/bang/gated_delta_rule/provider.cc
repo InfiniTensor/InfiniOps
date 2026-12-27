@@ -34,6 +34,16 @@ int available_cores(const Context &ctx) {
     return clusters*cores;
 }
 
+// The staged kernels target mtp_592. Check the live queue on every rebind.
+bool staging_available(const Context &ctx) {
+    int isa = 0;
+    if (cnrtDeviceGetAttribute(&isa, cnrtAttrISAVersion, int(ctx.device.index())) != cnrtSuccess ||
+        isa != 592) return false;
+    const auto owner = infini::rt::runtime::CurrentGraphContext(static_cast<cnrtQueue_t>(ctx.stream));
+    return owner.valid() && owner.scope == infini::rt::runtime::GraphContext::Scope::Native &&
+           owner.context && owner.device == ctx.device;
+}
+
 template<class C>
 Support qualify(const Context &ctx,const typename C::Args &a,const typename C::Attrs &) {
     if(!current(ctx)) return Support::No("BANG gated delta requires the active device and explicit queue");
@@ -93,10 +103,16 @@ public:
             constexpr auto alignment=gd::value_tile*sizeof(float);
             provider_detail::check_gated_delta_workspace(ctx,a,workspace_bytes_,alignment);
             auto *base=static_cast<float *>(ctx.workspace);
+            // Keep the direct arithmetic and public ID, including on the unstaged fallback.
+            auto launch_mode = mode;
+            if constexpr (mode == gd::Projection::Direct) {
+                if (K_ == gd::key_cap && staging_available(ctx))
+                    launch_mode = gd::Projection::ReplayDirect;
+            }
             rc=gdr_backward_launch(a.q.data(),a.k.data(),a.v.data(),g,beta,a.grad_out.data(),
                                    writable(a.dq),writable(a.dk),writable(a.dv),
                                    static_cast<float *>(writable(a.dg)),static_cast<float *>(writable(a.dbeta)),
-                                   base,base+checkpoint_elements_,B_,T_,H_,K_,V_,W_,scale_,blocks_,queue,mode);
+                                   base,base+checkpoint_elements_,B_,T_,H_,K_,V_,W_,scale_,blocks_,queue,launch_mode);
         }
         if(rc!=cnrtSuccess) throw std::runtime_error("BANG gated delta launch failed: "+std::to_string(rc));
     }
@@ -116,19 +132,8 @@ void add_staged(sdk::Registry &r, const char *name) {
                     : "staged adjoint requires 128 keys");
             auto support = qualify<C>(ctx, a, attrs);
             if (!support) return support;
-            // PinnedKernel targets mtp_592. Recheck the live queue on rebind.
-            int isa = 0;
-            if (cnrtDeviceGetAttribute(&isa, cnrtAttrISAVersion, int(ctx.device.index())) != cnrtSuccess ||
-                isa != 592)
-                return Support::No(mode == gd::Projection::Pairwise
-                    ? "pairwise projection requires MTP592"
-                    : "staged adjoint requires MTP592");
-            const auto owner = infini::rt::runtime::CurrentGraphContext(static_cast<cnrtQueue_t>(ctx.stream));
-            if (!owner.valid() || owner.scope != infini::rt::runtime::GraphContext::Scope::Native ||
-                !owner.context || owner.device != ctx.device)
-                return Support::No(mode == gd::Projection::Pairwise
-                    ? "pairwise projection requires a queue owned by the active context"
-                    : "staged adjoint requires a queue owned by the active context");
+            if (!staging_available(ctx))
+                return Support::No("K128 staging requires MTP592 and a queue owned by the active context");
             return Support::Yes();
         },
         [](const Context &ctx, const typename C::Args &a, const typename C::Attrs &) {
