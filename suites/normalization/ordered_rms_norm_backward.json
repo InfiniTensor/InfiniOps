@@ -1,0 +1,57 @@
+{
+  "contract": "infini.ordered_rms_norm_backward@1:Tensor.out",
+  "component": {"format": "tensor_cases"},
+  "cases": [
+    {
+      "name": "plain",
+      "attributes": {},
+      "dy": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 1, "updates": []}},
+      "dsum": null,
+      "x": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 1, "updates": []}},
+      "w": {"shape": [2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 1, "updates": []}},
+      "r": {"shape": [1], "dtype": "float32", "values": {"count": 1, "fill": 0.5, "updates": []}},
+      "dx": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": -9, "updates": []}, "expected": {"count": 2560, "fill": 0.75, "updates": []}, "atol": 0},
+      "dskip": null,
+      "dw": null
+    },
+    {
+      "name": "ordered_adjoint_cancellation",
+      "attributes": {},
+      "dy": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 0, "updates": [[0, 1], [1, 2816]]}},
+      "dsum": null,
+      "x": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 1, "updates": []}},
+      "w": {"shape": [2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 0, "updates": []}},
+      "r": {"shape": [1], "dtype": "float32", "values": {"count": 1, "fill": 0.9534626007080078, "updates": []}},
+      "dx": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": -9, "updates": []}, "expected": {"count": 2560, "fill": -0.953125, "updates": [[0, -0.000339508056640625], [1, 2688]]}, "atol": 0},
+      "dskip": null,
+      "dw": null
+    },
+    {
+      "name": "residual",
+      "attributes": {},
+      "dy": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 1, "updates": []}},
+      "dsum": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 0.25, "updates": []}},
+      "x": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 1, "updates": []}},
+      "w": {"shape": [2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 1, "updates": []}},
+      "r": {"shape": [1], "dtype": "float32", "values": {"count": 1, "fill": 0.5, "updates": []}},
+      "dx": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": -9, "updates": []}, "expected": {"count": 2560, "fill": 1, "updates": []}, "atol": 0},
+      "dskip": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": -9, "updates": []}, "expected": {"count": 2560, "fill": 1, "updates": []}, "atol": 0},
+      "dw": {"shape": [2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": -9, "updates": []}, "expected": {"count": 2560, "fill": 0.5, "updates": []}, "atol": 0}
+    }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_unpaired_residual",
+      "attributes": {},
+      "expect_reject": "contract",
+      "dy": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 1, "updates": []}},
+      "dsum": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 0.25, "updates": []}},
+      "x": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 1, "updates": []}},
+      "w": {"shape": [2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": 1, "updates": []}},
+      "r": {"shape": [1], "dtype": "float32", "values": {"count": 1, "fill": 0.5, "updates": []}},
+      "dx": {"shape": [1, 2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": -9, "updates": []}, "expected": {"count": 2560, "fill": -9, "updates": []}, "atol": 0},
+      "dskip": null,
+      "dw": {"shape": [2560], "dtype": "bfloat16", "values": {"count": 2560, "fill": -9, "updates": []}, "expected": {"count": 2560, "fill": -9, "updates": []}, "atol": 0}
+    }
+  ]
+}

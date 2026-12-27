@@ -1,0 +1,11 @@
+{
+  "id": "infini.ordered_rms_norm",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["x", {"read": "skip", "optional": true}, "w", {"write": "sum", "optional": true}, {"write": "y"}, {"write": "r"}],
+  "attributes": [{"name": "eps", "type": "float", "default": 1e-06}],
+  "rule": {"file": "ordered_rms_v1", "function": "ordered_rms_norm"},
+  "dtypes": ["bfloat16", "float32"],
+  "semantics": "Use z=x or sum=bf16(x+skip) with z=sum. In FP32 compute r=1/sqrt(sum(z*z)*(1.0f/float(C))+eps) per row. Write bf16((z*r)*(1+float(w))). Preserve each rounding and the selected Sum order.",
+  "limits": "BF16 [T,C] with positive T and C, positive finite FP32 eps, BF16 weight [C] and FP32 inverse RMS [T]. skip and sum must be present together. Disjoint outputs."
+}
