@@ -54,11 +54,18 @@ def premake(ndim, dtype=None, block_size=None):
     ):
         _mean = ntl.zeros(input.dtype.shape, dtype=ntl.float32)
 
+        # NOTE(verify-on-gpu): the rounded residual sum is recomputed locally in
+        # the mean/variance passes and only *written* once, in the final pass.
+        # Writing `residual[i] = rounded_sum` in the first pass made the
+        # lowering duplicate that store into the later passes, which then read
+        # the already-updated residual (i.e. a double add). Recomputing keeps
+        # the value identical (same fp32 add, same rounding) with no
+        # read-after-write dependency.
         for i in range(input.shape[0]):
-            input_f32 = ntl.cast(input[i], ntl.float32)
-            residual_f32 = ntl.cast(residual[i], ntl.float32)
-            rounded_sum = ntl.cast(input_f32 + residual_f32, residual.dtype)
-            residual[i] = rounded_sum
+            rounded_sum = ntl.cast(
+                ntl.cast(input[i], ntl.float32) + ntl.cast(residual[i], ntl.float32),
+                residual.dtype,
+            )
             _mean += ntl.cast(rounded_sum, ntl.float32)
 
         mean = ntl.sum(_mean, 0) / num_normalized_elements
@@ -66,8 +73,11 @@ def premake(ndim, dtype=None, block_size=None):
         _var = ntl.zeros(input.dtype.shape, dtype=ntl.float32)
 
         for i in range(input.shape[0]):
-            rounded = ntl.cast(residual[i], ntl.float32)
-            diff = rounded - mean
+            rounded = ntl.cast(
+                ntl.cast(input[i], ntl.float32) + ntl.cast(residual[i], ntl.float32),
+                residual.dtype,
+            )
+            diff = ntl.cast(rounded, ntl.float32) - mean
             diff = ntl.where(
                 residual[i].offsets(-1) < residual.source.shape[-1], diff, 0
             )
@@ -80,8 +90,12 @@ def premake(ndim, dtype=None, block_size=None):
         bias_multiplier = ntl.cast(has_bias, ntl.float32)
 
         for i in range(input.shape[0]):
-            rounded = ntl.cast(residual[i], ntl.float32)
-            normalized = (rounded - mean) / std
+            rounded = ntl.cast(
+                ntl.cast(input[i], ntl.float32) + ntl.cast(residual[i], ntl.float32),
+                residual.dtype,
+            )
+            residual[i] = rounded
+            normalized = (ntl.cast(rounded, ntl.float32) - mean) / std
             input[i] = ntl.cast(
                 normalized * ntl.cast(weight[i], ntl.float32)
                 + bias_multiplier * ntl.cast(bias[i], ntl.float32),

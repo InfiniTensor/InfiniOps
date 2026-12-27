@@ -37,3 +37,9 @@
 
 ## 4. 单位置声明
 本报告不包含任何"实测"性能数字；所有 GPU/NPU 结论保持 `NOTE(verify-on-gpu)`。
+
+## 6. 补记（P0 修复，2026-12-27 第 14 轮）
+- 问题：`fused_add_layer_norm` 的 premake 原在**第一个循环里**写 `residual[i] = rounded_sum`，后续方差/输出循环又读 `residual[i]`；九齿 lower 会把该写复制进多个循环 → 读后写自身（重复相加）。静态产物里 `tl.store(residual, ...)` 出现 **3 次**（`docs/competition/evidence/infini_ops_ninetoothed_fused_add_layer_norm_0.triton.py.txt` 旧版）。
+- 修法：前三遍都**本地重算** `rounded = cast(fp32(input)+fp32(residual))`（数值完全等价），只在最后一个循环写一次 residual。
+- 复核（CPU 可复现）：重新 lower **9/9 配置**，`tl.store(residual)` 与 `tl.store(input)` 各 **1 次**；产物已更新进 evidence。
+- 仍未验证：真机数值对拍（`NOTE(verify-on-gpu)`）——本条修复消除了"读后写自身"的语义风险，但 kernel 本身仍未在 GPU 上跑过。
