@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <limits>
 
+#include "../common/binary_plane.cuh"
+
 namespace infini::ops::metax {
 
 void MulSubmission::run(Backend::Stream stream, const void *input, const void *other,
@@ -141,6 +143,10 @@ public:
                       reinterpret_cast<std::uintptr_t>(a.out.data());
     Checks::check_launch();
     // Rebinding a cached plan can change all three alignments.
+    if (metax_plane::run(stream, a, MulOp<device>{})) {
+      Checks::check_launch();
+      return;
+    }
     if (!layout_.width || bits % 16) {
       submission_.run(stream, a.input.data(), a.other.data(), const_cast<void *>(a.out.data()));
     } else if (a.out.dtype() == DataType::kFloat32) {
