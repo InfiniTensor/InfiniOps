@@ -139,7 +139,7 @@ void nvidia_cuda_copy::publish(sdk::Registry &registry) {
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &)
           -> std::unique_ptr<sdk::Kernel<Contract>> {
 #ifndef INFINIOPS_NVIDIA_COPY_FROZEN_PROFILE
-        if (auto direct = movement::DirectCopy::prepare(context, args)) return direct;
+        if (auto direct = movement::GatherOrDirectCopy::prepare(context, args)) return direct;
         // Frozen Cat can delegate to this provider. Keep its original CopyPlan.
         // The element limit bounds grid.x to 2^24, including the narrow path.
         constexpr std::size_t max_grid_y = 65535;
