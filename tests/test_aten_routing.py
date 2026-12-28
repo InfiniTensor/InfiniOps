@@ -78,6 +78,17 @@ class RoutingContracts(unittest.TestCase):
                         break
             self.assertEqual(c["out"]["expected"], [idx])
 
+    def test_optional_cuda_keeps_the_same_public_contract_and_cases(self):
+        with TemporaryDirectory() as tmp:
+            roots = [Path(tmp) / d for d in ("cpu", "nvidia")]
+            for root in roots:
+                generate.generate(root, {"device": root.name, "torch": "example"})
+            self.assertFalse((roots[0] / "cuda").exists())
+            self.assertTrue((roots[1] / "cuda/index_max.cu").is_file())
+            for part in ("contracts", "suites"):
+                path = Path(part) / "functional/sample_from_uniform.json"
+                self.assertEqual((roots[0] / path).read_bytes(), (roots[1] / path).read_bytes())
+
     def test_route_inverse(self):
         for c in generate.plan_cases():
             if "expect_reject" in c:

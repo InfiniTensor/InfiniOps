@@ -42,11 +42,13 @@ def arguments(op, dtype, broadcast):
     return values
 
 
-def fixture(op, dtype, broadcast):
+def fixture(op, dtype, broadcast, *, alternate=False):
     fn = getattr(getattr(torch.ops.aten, op.name[6:]), op.overload_name)
     if str(fn._schema) != str(op):
         raise ValueError("reference signature differs from the target")
     values = arguments(op, dtype, broadcast)
+    if alternate:
+        values["self"] = values["self"].roll(-1)
     pos = [values[a.name] for a in op.arguments if not a.kwarg_only]
     kw = {a.name: values[a.name] for a in op.arguments if a.kwarg_only}
     before = fixtures._encode(values)
@@ -57,16 +59,15 @@ def fixture(op, dtype, broadcast):
         raise ValueError("reference replaced mutable argument or its metadata")
     fixture = {"name": ("broadcast_" if broadcast else "dense_") + str(dtype).split(".")[-1],
                "attributes": {}}
-    dtypes = set()
     for arg in op.arguments:
         if str(arg.type) != "Tensor":
             fixture["attributes"]["param_" + arg.name] = before[arg.name]
         elif arg.name == "self":
-            dst = tensor_case(fixtures._encode(answer), True, dtypes)
+            dst = tensor_case(fixtures._encode(answer), True)
             dst["values"] = before["self"]["values"]
             fixture["self"] = dst
         else:
-            fixture["input_" + arg.name] = tensor_case(before[arg.name], False, dtypes)
+            fixture["input_" + arg.name] = tensor_case(before[arg.name], False)
     return fixture
 
 
@@ -135,14 +136,12 @@ def lower(name, schema, *, blocked=()):
     spec = dict(id="infini." + name, version=1, overload="Tensor.inplace", signature=fields,
                 attributes=attrs, rule={"header": f"mutation/{name}.h",
                 "symbol": "infini::ops::rules::mutation::validate_" + name, "version": 1},
-                dtypes=sorted(dtypes), semantics="Update the caller's self tensor in place via " + schema,
+                dtypes=sorted(supported), semantics="Update the caller's self tensor in place via " + schema,
                 limits="Nonempty contiguous tensors of equal dtype. Operands may broadcast to self "
                        "but must be disjoint from it. Scalar ranges are checked by ATen.")
-    if blocked:
-        # The contract's representable dtype domain includes negative inputs.
-        # The generated support rule is stricter for this target SDK.
-        spec["limits"] += " Unsupported on the probed SDK: " + ", ".join(sorted(blocked)) + "."
     suite = dict(contract=f"infini.{name}@1:Tensor.inplace", component={"format": "tensor_cases"}, cases=cases)
+    if blocked:
+        suite["rejected_dtypes"] = sorted(blocked)
     header = f"""#pragma once
 #include <mutation/validation.h>
 namespace infini::ops::rules::mutation {{

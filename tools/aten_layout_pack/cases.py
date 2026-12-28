@@ -10,7 +10,7 @@ def sample(label, inputs, attrs, outputs):
     case = dict(name=label, attributes=attrs)
     for tensors, write in ((inputs, False), (outputs, True)):
         for key, value in tensors.items():
-            case[key] = tensor_case(_encode(value.contiguous()), write, set())
+            case[key] = tensor_case(_encode(value.contiguous()), write)
     return case
 
 

@@ -164,7 +164,9 @@ class AdditionalATen(unittest.TestCase):
                     mutation_profile(p, bad, "a"*64)
             with self.assertRaises(ValueError):
                 mutation_profile(p, log, "b"*64)
-            _, restricted, header, *_ = mutation.lower(name, schema, blocked=["float64"])
+            spec, restricted, header, *_ = mutation.lower(name, schema, blocked=["float64"])
+            self.assertNotIn("float64", spec["dtypes"])
+            self.assertEqual(restricted["rejected_dtypes"], ["float64"])
             self.assertNotIn("kFloat64", header)
             self.assertIn("kFloat32", header)
             for c in restricted["cases"]:

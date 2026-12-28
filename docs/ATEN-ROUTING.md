@@ -54,7 +54,14 @@ changed sources, incomplete precision coverage and mismatched SDK identities
 block admission. Omit this optional package on unsupported targets. Requalify
 after changing the target or the combined build.
 
-Greedy routing can write int64 indices directly to the output. Keep the
+Greedy sampling selects the first maximum. When CUDA compilation is available,
+a block reduction writes short contiguous vectors' int32 or int64 results
+directly into caller storage on the current stream. This path needs no
+temporary tensor or host read. Longer vectors and builds without the
+optional CUDA source use ATen argmax. A launch error propagates to the caller.
+The sampling distribution and the non-greedy path are unchanged.
+
+Keep the
 contract's float32 reduction for multi-step sums of reduced-precision
 inputs, then convert once. A low-precision output reduction can round
 partial sums and lose small residuals under cancellation. Check both index

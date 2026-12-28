@@ -11,7 +11,7 @@ _HISTOGRAM = (
     "clamp", "div_.Tensor", "sum", "reshape", "select.int", "slice.Tensor",
 )
 RECIPES = {
-    "histogram": ("histogram.bin_ct", _HISTOGRAM + ("aminmax", "linspace")),
+    "histogram": ("histogram.bin_ct", _HISTOGRAM + ("empty.memory_format", "aminmax.out", "linspace")),
     "histogram_edges": ("histogram.bins_tensor", _HISTOGRAM),
     "add_relu": ("_add_relu.Tensor", ("add.Tensor", "relu")),
 }

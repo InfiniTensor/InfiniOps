@@ -11,6 +11,37 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from aten_marlin_pack.generate import generate
 from aten_pack.qualify import checksum
 from check_generated_packages import audit, main
+from generate_suites import check_tensor, emit_tensor_cases
+
+
+class RelativeTolerance(unittest.TestCase):
+    def test_floating_output_codegen(self):
+        spec = dict(tensors=[dict(name="out", access="write")], attributes=[],
+                    cpp_name="Example", functional_name="example")
+        for dtype in ("float16", "bfloat16", "float32", "float64"):
+            output = dict(dtype=dtype, shape=[2], values=[0, 0], expected=[-1024, 0], atol=0)
+            for rtol in (None, 0, 1e-6):
+                with self.subTest(dtype=dtype, rtol=rtol):
+                    entry = output if rtol is None else dict(output, rtol=rtol)
+                    check_tensor(entry, True, [dtype])
+                    body = emit_tensor_cases(spec, dict(out=entry, attributes={}), None,
+                                             runner_mode=True, portable=True)
+                    if rtol is None:
+                        self.assertNotIn("1e-06f", body)
+                    else:
+                        # The relative tolerance follows the unsigned storage fields.
+                        self.assertIn("{}, {}, " + repr(float(rtol)) + "f}}", body)
+
+    def test_invalid_relative_tolerances(self):
+        tensor = dict(shape=[1], values=[0])
+        for invalid in (-1e-6, float("inf"), float("-inf"), float("nan"), True, "1e-6"):
+            with self.subTest(rtol=invalid), self.assertRaises(ValueError):
+                check_tensor(dict(tensor, expected=[1], rtol=invalid), True, ["float32"])
+        for dtype in ("int32", "uint64", "bool"):
+            with self.subTest(dtype=dtype), self.assertRaises(ValueError):
+                check_tensor(dict(tensor, dtype=dtype, expected=[1], rtol=1e-6), True, [dtype])
+        with self.assertRaises(ValueError):
+            check_tensor(dict(tensor, rtol=1e-6), False, ["float32"])
 
 
 class GeneratedPackageAudit(unittest.TestCase):
@@ -60,6 +91,35 @@ class GeneratedPackageAudit(unittest.TestCase):
         row, = result["packages"][0]["checks"]
         self.assertEqual(row["unobserved_storage"], ["int64"])
         self.assertEqual(row["slots"]["order"]["types"], ["int32"])
+
+    def test_excluded_storage_requires_a_mandatory_negative(self):
+        doc = json.loads(self.suite.read_text())
+        for types in ([], ["float32"], ["unknown"], ["int64", "int64"]):
+            self.suite.write_text(json.dumps(dict(doc, rejected_dtypes=types)))
+            with self.assertRaisesRegex(ValueError, "invalid rejected dtype domain"):
+                audit([self.root])
+        doc["rejected_dtypes"] = ["int64"]
+        self.suite.write_text(json.dumps(doc))
+        with self.assertRaisesRegex(ValueError, "missing mandatory dtype rejection"):
+            audit([self.root])
+        positive = next(c for c in doc["cases"] if "expect_reject" not in c)
+        probe = dict(positive, name="bad_index_storage", order=dict(positive["order"], dtype="int64"))
+        doc["cases"].append(probe)
+        self.suite.write_text(json.dumps(doc))
+        with self.assertRaisesRegex(ValueError, "unsupported shared tensor-case dtype"):
+            audit([self.root])
+        probe["expect_reject"] = "contract"
+        probe["out"] = dict(probe["out"], expected=probe["out"]["values"])
+        self.suite.write_text(json.dumps(doc))
+        self.assertEqual(audit([self.root])["with_findings"], 0)
+        from generate_suites import generate as export
+        for arg in ("suite_output_dir", "tensor_output_dir"):
+            dest = self.root.parent / arg
+            dest.mkdir()
+            export([self.contract], [self.suite], None, **{arg: dest})
+            exported = dest / self.suite.name
+            self.assertEqual(json.loads(exported.read_text())["rejected_dtypes"], ["int64"])
+            export([self.contract], [exported], None)
 
     def test_reject_incomplete_package(self):
         self.suite.rename(self.suite.with_suffix(".bak"))

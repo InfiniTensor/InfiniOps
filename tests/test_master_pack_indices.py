@@ -13,8 +13,32 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 SOURCE = r"""
 #include <ATen/ATen.h>
+#include <ATen/record_function.h>
 #include "indices.h"
+// uniform_edges needs only destination metadata. The full write path runs
+// through the generated suite on the target SDK.
+namespace infini::ops::aten_ops {
+struct Tensor {
+  uint64_t bins;
+  int ndim() const { return 1; }
+  uint64_t size(int) const { return bins; }
+};
+namespace boxed {
+struct Results {
+  void check(const Tensor &, const at::Tensor &);
+  void commit();
+};
+}
+}
+#include "histogram.h"
 using namespace infini::ops::aten_ops::indices;
+using infini::ops::aten_ops::composition::uniform_edges;
+
+static int scalar_reads = 0;
+static std::unique_ptr<at::ObserverContext> observe(const at::RecordFunction &op) {
+  if (std::string_view(op.name()) == "aten::_local_scalar_dense") ++scalar_reads;
+  return nullptr;
+}
 
 template<typename F>
 void must_reject(F check) {
@@ -23,13 +47,20 @@ void must_reject(F check) {
   } catch (const c10::Error &) {
     return;
   }
-  throw std::logic_error("invalid indices were accepted");
+  throw std::logic_error("invalid input was accepted");
 }
 
 int main() {
   auto v = [](std::initializer_list<int64_t> x) { return at::tensor(x, at::kLong); };
   auto x = v({1, 2, 3, 4}).view({2, 2});
+  auto handle = at::addThreadLocalCallback(at::RecordFunctionCallback(observe));
   along_axis(x, -1, v({1, 1, 0}).view({1, 3}));
+  TORCH_CHECK(scalar_reads == 1);
+  sorted_in_range(v({0, 0, 2}), 3);
+  TORCH_CHECK(scalar_reads == 2);
+  segments(v({0, 2, 2, 3}), v({0, 2, 1}));
+  TORCH_CHECK(scalar_reads == 3);
+  at::removeCallback(handle);
   must_reject([&] { along_axis(x, -3, x); });
   must_reject([&] { along_axis(x, 2, x); });
   must_reject([&] { along_axis(x, 1, v({0})); });
@@ -37,8 +68,10 @@ int main() {
   must_reject([&] { along_axis(x, 1, v({-1}).view({1, 1})); });
   must_reject([&] { along_axis(x, 0, v({2}).view({1, 1})); });
   must_reject([&] { along_axis(x, 0, x.to(at::kFloat)); });
-  sorted_in_range(v({0, 0, 2}), 3);
-  segments(v({0, 2, 2, 3}), v({0, 2, 1}));
+  sorted_in_range(v({0}), 1);
+  segments(v({0, 0, 1, 1}), v({2147483647LL}));
+  must_reject([&] { sorted_in_range(v({1}), 1); });
+  must_reject([&] { sorted_in_range(v({0, INT64_MAX, INT64_MIN, 1}), 2); });
   must_reject([&] { sorted_in_range(v({-1, 1}), 2); });
   must_reject([&] { sorted_in_range(v({1, 0}), 2); });
   must_reject([&] { sorted_in_range(v({0, 2}), 2); });
@@ -48,8 +81,23 @@ int main() {
   must_reject([&] { segments(v({0, 1}), v({0, 1})); });
   must_reject([&] { segments(v({1, 2}), v({0, 1})); });
   must_reject([&] { segments(v({0, 3}), v({0, 1})); });
+  must_reject([&] { segments(v({0}), v({0})); });
+  must_reject([&] { segments(v({0, 2, 1, 2}), v({0, 1})); });
+  must_reject([&] { segments(v({0, -1, 2}), v({0, 1})); });
+  must_reject([&] { segments(v({0, 3, 2}), v({0, 1})); });
   must_reject([&] { segments(v({0, 2}), v({0, -1})); });
   must_reject([&] { segments(v({0, 2}), v({0, 2147483648LL})); });
+  for (auto dtype : {at::kFloat, at::kDouble}) {
+    auto data = v({3, -1, 0, 1}).to(dtype);
+    auto edges = uniform_edges(data, 4, std::nullopt, {4});
+    TORCH_CHECK(edges.equal(at::linspace(-1., 3., 5, data.options())));
+    auto constant = uniform_edges(data.fill_(2.), 2, std::nullopt, {2});
+    TORCH_CHECK(constant.equal(at::linspace(1.5, 2.5, 3, data.options())));
+    must_reject([&] { uniform_edges(data.fill_(NAN), 2, std::nullopt, {2}); });
+    must_reject([&] { uniform_edges(data.fill_(INFINITY), 2, std::nullopt, {2}); });
+    auto supplied = uniform_edges(data, 2, std::vector<double>{-1., 1.}, {2});
+    TORCH_CHECK(supplied.equal(at::linspace(-1., 1., 3, data.options())));
+  }
 }
 """
 
@@ -128,6 +176,13 @@ class CompositionTests(unittest.TestCase):
                 for bucket in ("contracts", "suites"):
                     f = Path(bucket) / "functional" / (name + ".json")
                     self.assertEqual((p / "original" / f).read_bytes(), (p / "composed" / f).read_bytes())
+
+            for op in ("aminmax.out", "empty.memory_format"):
+                available = set(registrations) - {composition.schema(op)}
+                for name in ("histogram", "histogram_edges"):
+                    target = composition.schema(composition.RECIPES[name][0])
+                    deps = composition.resolve(name, target, available.__contains__)
+                    self.assertEqual(bool(deps), name == "histogram_edges")
 
             del registrations[composition.schema("bucketize.Tensor")]
             generate.generate(p / "partial", dict(dispatch, registrations=registrations), section="recipes")

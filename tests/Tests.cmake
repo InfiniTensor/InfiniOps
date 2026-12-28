@@ -385,7 +385,8 @@ endforeach()
 
 # Generator fixtures do not require a vendor SDK or a device.
 foreach(_test provider_generation provider_coverage generated_audit generated_aten generated_flashinfer
-    flashinfer_pack aten_catalog aten_pack aten_narrow aten_defaults aten_preferences aten_extension aten_precision master_pack master_pack_indices aten_state_pack aten_layout_pack aten_routing aten_marlin_pack master_equivalence compare_runner_paths)
+    flashinfer_pack aten_catalog aten_pack aten_narrow aten_defaults aten_preferences aten_extension aten_precision aten_positive
+    master_pack master_pack_indices aten_state_pack aten_layout_pack aten_routing aten_marlin_pack master_equivalence compare_runner_paths)
   add_test(NAME ${_test} COMMAND "${Python3_EXECUTABLE}" -B
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_${_test}.py")
 endforeach()

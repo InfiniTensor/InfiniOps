@@ -6,11 +6,27 @@ import re
 import shutil
 import sys
 
+import torch
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from aten_pack import positive
 from aten_pack.generate import read_contract, write_json
 from aten_pack.qualify import certify
 from aten_additional import composition, fixtures, mutation, pairs, remaining
+
+
+def augment(name, row, spec, suite):
+    def replay(key, op, sample):
+        reference = pairs if "reads" in row else remaining if "oracle" in row else fixtures
+        return reference.lower(key, dict(row, sample=sample))
+
+    def mutate(op, dtype):
+        if mutation.catalogue().get(name, {}).get("schema") != str(op):
+            raise ValueError(f"{name}: unreviewed mutation schema")
+        return mutation.fixture(op, getattr(torch, dtype), False, alternate=True)
+
+    return positive.augment(name, torch._C.parse_schema(row["schema"]), spec, suite, replay, mutation=mutate)
 
 
 def emit(out, entries, *, index_guards=False, decompositions=()):
@@ -127,6 +143,7 @@ endif()
                 spec, suite, header, body, cpp = pairs.lower(name, row)
             else:
                 spec, suite, header, body, cpp = fixtures.lower(name, row)
+            augment(name, row, spec, suite)
         except (ValueError, RuntimeError, NotImplementedError) as exc:
             gaps[name] = str(exc).splitlines()[0]
             continue

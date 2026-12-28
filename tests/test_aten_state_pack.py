@@ -74,9 +74,20 @@ class StateProjection(unittest.TestCase):
             manifest = narrow(trial,log,result)
             self.assertTrue(manifest["trial"])
             self.assertEqual(set(manifest["failed_profiles"]["adam_update"]), excluded)
-            self.assertEqual(json.loads((result/suite_file).read_text())["cases"], expected)
-            for path in ["contracts/functional/adam_update.json", "include/state/adam_update.h"]:
-                self.assertEqual((result/path).read_bytes(), (trial/path).read_bytes())
+            restricted = json.loads((result/suite_file).read_text())
+            self.assertEqual(restricted["cases"][:-1], expected)
+            self.assertEqual(restricted["rejected_dtypes"], ["float64"])
+            negative = restricted["cases"][-1]
+            self.assertEqual(negative["expect_reject"], "contract")
+            self.assertEqual(state.profile(spec, negative), ("float64",)*4)
+            for key in spec["states"]:
+                self.assertEqual(negative[key]["values"], negative[key]["expected"])
+            path = "contracts/functional/adam_update.json"
+            original = json.loads((trial/path).read_text())
+            original["dtypes"].remove("float64")
+            self.assertEqual(json.loads((result/path).read_text()), original)
+            header = "include/state/adam_update.h"
+            self.assertEqual((result/header).read_bytes(), (trial/header).read_bytes())
             source = (result/"providers/state.cc").read_text()
             self.assertIn("unqualified state tensor dtype combination", source)
             self.assertNotIn("kFloat64",source.split("static c10::List")[0])

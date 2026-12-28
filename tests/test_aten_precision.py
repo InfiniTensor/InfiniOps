@@ -44,15 +44,22 @@ class Precision(unittest.TestCase):
             contract = "infini.square@1:Tensor.out/"
             evidence = dict(device="cpu", torch=profile["torch"], library="test", package=checksum(trial),
                             qualified={"square": {"cases": {contract + "dense": [1., 2., 3.],
+                                      contract + "alternate": [1., 2., 3.],
                                       contract + "dense_float16": [1., 2., 3.]}}}, failed={},
                             failed_precision={"square": {"bfloat16": "unsupported"}})
             generate(target, **args, evidence=evidence)
             suite = json.loads((target / "suites/functional/square.json").read_text())
             spec = json.loads((target / "contracts/functional/square.json").read_text())
             self.assertEqual([c["name"] for c in suite["cases"]],
-                             ["dense", "overlapping_destination", "dense_float16"])
+                             ["dense", "overlapping_destination", "alternate", "dense_float16"])
             self.assertEqual(spec["dtypes"], ["float16", "float32"])
             self.assertIn("ATen package requires cpu", (trial / "provider-package.cmake").read_text())
+            evidence["failed_precision"]["square"]["float16"] = "unsupported"
+            del evidence["qualified"]["square"]["cases"][contract + "dense_float16"]
+            minimal = Path(temp) / "minimal"
+            generate(minimal, **args, evidence=evidence)
+            remaining = json.loads((minimal / "suites/functional/square.json").read_text())
+            self.assertEqual(remaining["cases"], suite["cases"][:3])
             evidence["failed_precision"].clear()
             with self.assertRaisesRegex(ValueError, "inconsistent precision evidence"):
                 generate(Path(temp) / "bad", **args, evidence=evidence)
@@ -143,6 +150,16 @@ class Precision(unittest.TestCase):
                                   lower=lower, dtypes=("bfloat16",))
         self.assertEqual(again, {"bfloat16": "already present"})
         self.assertEqual(len(suite["cases"]), 3)
+
+    def test_vjp_declares_only_visible_storage(self):
+        # Forward topk returns both values and indices. Only its floating
+        # cotangent appears in the VJP. An actual input index stays public.
+        x = torch.tensor([4., 2., 6.])
+        _, spec, _ = self.fixture(torch.ops.aten.topk.default, x, 2, backward=True)
+        self.assertEqual(spec["dtypes"], ["bfloat16", "float16", "float32"])
+        _, spec, _ = self.fixture(torch.ops.aten.index_select.default, x, 0,
+                                  torch.tensor([1, 0]), backward=True)
+        self.assertEqual(spec["dtypes"], ["bfloat16", "float16", "float32", "int64"])
 
     def test_vjp_uses_target_precision(self):
         _, _, cases = self.fixture(torch.ops.aten.mul.Tensor, torch.tensor([.125]),

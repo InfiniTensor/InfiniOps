@@ -244,6 +244,16 @@ def sampling_cases():
     outputs = ("out", "accepted", "emitted")
     for count in ("accepted", "emitted"):
         chain[count]["values"] = [7, 7]
+    # The last proposal matches even though only the first belongs to the
+    # accepted prefix. Check both counters and padding after the residual.
+    middle = dict(name="middle_rejection", attributes={}, invocation=dict(seed=19, offset=0),
+                  draft=dict(dtype="float32", shape=[1, 3, 4],
+                             values=[0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0]),
+                  token_ids=host_int([3, 2, 1], [1, 3]),
+                  target=dict(dtype="float32", shape=[1, 4, 4],
+                              values=[0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]),
+                  out=output([1, 4], [3, 0, -1, -1]),
+                  accepted=output([1], [2]), emitted=output([1], [1]))
     yield ("sampling/chain_speculative_sampling", ["draft", host("token_ids"), "target",
            *[{"write": name} for name in outputs]], [],
            "Given draft probabilities [B,N,V], host int32 draft IDs [B,N] and target probabilities "
@@ -251,7 +261,7 @@ def sampling_cases():
            "sample, then pad with -1. Overwrite per-row counters for all accepted proposals and emitted "
            "prefix length. Finite nonnegative unit-mass rows required. IDs must be sampled from the draft. "
            "Use provider-specific deterministic sampling with invocation seed and nonnegative offset.",
-           [chain, rejected(chain, "invalid_token", outputs, token_ids=host_int([0, 4, 0, 1], [2, 2])),
+           [chain, middle, rejected(chain, "invalid_token", outputs, token_ids=host_int([0, 4, 0, 1], [2, 2])),
             rejected(chain, "invalid_offset", outputs, invocation={"offset": -1})])
 
 
@@ -479,10 +489,13 @@ def additional_cases():
     logits = dict(name="separated_rows", attributes={}, invocation=dict(seed=3, offset=12),
                   logits=dict(dtype="float32", shape=[2, 3], values=[-128, 128, 0, 256, 0, 1]),
                   out=output([2], [1, 0]))
+    last = dict(name="negative_logits", attributes={}, invocation=dict(seed=5, offset=0),
+                logits=dict(dtype="float32", shape=[1, 8], values=[-256] * 7 + [-1]),
+                out=output([1], [7]))
     yield ("sampling/sample_from_logits", ["logits", {"write": "out"}], [],
            "Draw one categorical sample per finite FP32 logits row, returning int32 indices. "
            "Seed and nonnegative offset select a provider-specific deterministic sequence.",
-           [logits, rejected(logits, "negative_offset", ("out",), invocation=dict(offset=-1))])
+           [logits, last, rejected(logits, "negative_offset", ("out",), invocation=dict(offset=-1))])
 
     masks = [1, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 1]
     bits = [dict(name="little" if little else "big", attributes=dict(little_endian=little),

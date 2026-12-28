@@ -6,6 +6,12 @@
 #include <infini/ops/contracts/routed_sum.h>
 #include <infini/ops/contracts/sample_from_uniform.h>
 
+#ifdef INFINIOPS_ROUTING_CUDA
+namespace infini::ops::aten_ops {
+INFINIOPS_INTERNAL bool try_vector_argmax(const Tensor &input, const Tensor &out);
+}
+#endif
+
 namespace {
 using namespace infini::ops;
 using namespace infini::ops::aten_ops;
@@ -41,9 +47,13 @@ struct RoutedSum : Kernel<contracts::RoutedSum> {
 struct SampleFromUniform : Kernel<contracts::SampleFromUniform> {
   static Support accepts(const Args &, const Attrs &) { return Support::Yes(); }
   static void run(const Args &a, const Attrs &v) {
+    const bool greedy = !v.uniform || !v.top_p || !v.temperature || v.top_k == 1;
+#ifdef INFINIOPS_ROUTING_CUDA
+    if (greedy && try_vector_argmax(a.logits, a.out)) return;
+#endif
     const auto logits = view(a.logits);
     auto dst = view(a.out);
-    if (!v.uniform || !v.top_p || !v.temperature || v.top_k == 1) {
+    if (greedy) {
       // Conversion of finite FP16/BF16 values to float preserves order
       // and ties. Greedy sampling does not need an FP32 copy of the logits.
       if (dst.scalar_type() == at::kLong) {

@@ -33,9 +33,13 @@ python3 tools/aten_state_pack/select_profiles.py trial trial.log restricted \
 Use a trusted log from the matching library. The optional CANONICAL banner
 can supply the SDK and library hash. The restricted package is another trial.
 Its provider checks the dtype tuple at selection time and again before
-execution. The public contract, metadata rules and all retained fixture
+execution. Its generated contract lists the union of storage types in the
+admitted profiles. Each fully excluded storage type has a mandatory
+contract rejection using exactly representable input sentinels. The suite
+lists these types under `rejected_dtypes`. Mixed profiles still need the
+provider's per-argument check. The metadata rule and all retained fixture
 hashes are unchanged. The manifest records failed profiles and probe
-identities. There is no backend-specific allowlist.
+identities.
 
 Rebuild and relink the library and runner against the restricted package.
 Run the full retained suite, including negative tests, with explicit streams

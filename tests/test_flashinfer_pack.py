@@ -151,6 +151,43 @@ def unrelated(x): pass
                 self.assertEqual([math.floor(x/scale + .5) for x in group],
                                  case["out"]["expected"][i*width:(i+1)*width])
 
+    def test_offset_and_sampling_oracles(self):
+        import math
+        from flashinfer_pack import generate, operators
+        examples = {key.split("/")[-1]: [c for c in cases if "expect_reject" not in c]
+                    for key, _, _, _, cases in (*generate.cases(), *operators.sampling_cases(),
+                                                *operators.additional_cases())}
+        rms = examples["rms_norm_offset"]
+        self.assertEqual({case["input"]["dtype"] for case in rms}, set(generate.DTYPES))
+        for case in rms:
+            values = case["input"]["values"]
+            width = case["input"]["shape"][-1]
+            eps = case["attributes"].get("eps", 1e-6)
+            for i in range(0, len(values), width):
+                row = values[i:i+width]
+                norm = math.sqrt(sum(x*x for x in row)/width + eps)
+                for j, x in enumerate(row):
+                    self.assertAlmostEqual(x * (1 + case["weight"]["values"][j]) / norm,
+                                           case["out"]["expected"][i+j])
+        for case in examples["sample_from_logits"]:
+            width = case["logits"]["shape"][-1]
+            for i, index in enumerate(case["out"]["expected"]):
+                row = case["logits"]["values"][i*width:(i+1)*width]
+                self.assertGreater(row[index] - max(row[:index] + row[index+1:]), 100)
+        for case in examples["chain_speculative_sampling"]:
+            batch, count, width = case["draft"]["shape"]
+            for i in range(batch):
+                draft = case["token_ids"]["values"][i*count:(i+1)*count]
+                offset = i * (count+1)
+                target = [case["target"]["values"][j*width:(j+1)*width].index(1)
+                          for j in range(offset, offset + count+1)]
+                matched = [x == y for x, y in zip(draft, target)]
+                prefix = (matched + [False]).index(False)
+                self.assertEqual(case["accepted"]["expected"][i], sum(matched))
+                self.assertEqual(case["emitted"]["expected"][i], prefix)
+                self.assertEqual(case["out"]["expected"][offset:offset+count+1],
+                                 target[:prefix+1] + [-1]*(count-prefix))
+
     def test_prefill_layout_equivalence(self):
         from flashinfer_pack import operators
         for causal in (True, False):
@@ -246,6 +283,8 @@ cudaError_t BatchQKApplyRotaryPosIds(DType* q, DType* k, DType* q_rope, DType* k
         expanded = self.root / "with_optional"
         generate(headers.parent, expanded)
         full = json.loads((expanded / "manifest.json").read_text())
+        from check_generated_packages import audit
+        self.assertEqual(audit([expanded])["with_findings"], 0)
         self.assertEqual(full["skipped"], {})
         self.assertEqual(set(full["generated"]), set(manifest["generated"]) | set(manifest["skipped"]))
         for name in manifest["skipped"]:

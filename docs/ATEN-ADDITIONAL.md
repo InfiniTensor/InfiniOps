@@ -47,6 +47,13 @@ python3 tools/aten_additional/generate.py restricted --dispatch target.json --se
 
 If both paths fail a dense or broadcast numerical comparison or explicitly reject the tested dtype, it is disabled for that entire mutation schema on the probed target. The restricted package keeps the affected examples as negative cases with the original input as the expected state. Rebuild it and test the complete package again. Never infer support on another device or Torch version from a restriction file. The profile only removes capabilities. It cannot certify a binary.
 
+The SDK-specific contract lists admitted storage types in `dtypes`. Its tensor suite
+lists fully excluded types in `rejected_dtypes`. The lists must be disjoint.
+Every excluded type requires a mandatory `expect_reject: contract` fixture, and
+no positive fixture can use an excluded type. Compare the two lists together
+when reviewing reference coverage across SDKs. Rebuild the contract guard
+and repeat both entry paths whenever the SDK profile changes.
+
 If an isolated trial aborts, retain the crash log. Keep the original dispatch inventory intact.
 The optional `quarantine` object in the target profile maps exact ATen schemas to nonempty
 reasons. Use it to remove unverified paths before rebuilding, then rerun the full selected suite.

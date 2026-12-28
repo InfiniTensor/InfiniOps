@@ -11,15 +11,18 @@ inline void vector(const at::Tensor &x) {
               x.numel() < std::numeric_limits<int32_t>::max(), "invalid index vector");
 }
 
+inline at::Tensor nondecreasing(const at::Tensor &x) {
+  return x.slice(0, 1).ge(x.slice(0, 0, x.numel() - 1)).all();
+}
+
 inline void sorted_in_range(const at::Tensor &x, int64_t bound) {
   vector(x);
   TORCH_CHECK(bound > 0 && bound <= std::numeric_limits<int32_t>::max(), "invalid index bound");
-  TORCH_CHECK(x.ge(0).all().item<bool>() && x.lt(bound).all().item<bool>(),
-              "indices out of bounds");
-  if (x.numel() > 1) {
-    TORCH_CHECK(x.slice(0, 1).ge(x.slice(0, 0, x.numel() - 1)).all().item<bool>(),
-                "indices must be nondecreasing");
-  }
+  // For sorted rows the endpoints bound every element. Compare adjacent
+  // values directly, since subtracting malformed int64 indices can overflow.
+  auto valid = x.select(0, 0).ge(0).logical_and(x.select(0, -1).lt(bound));
+  if (x.numel() > 1) valid = valid.logical_and(nondecreasing(x));
+  TORCH_CHECK(valid.item<bool>(), "expected nondecreasing indices in range");
 }
 
 inline void along_axis(const at::Tensor &input, int64_t dim, const at::Tensor &index) {
@@ -37,12 +40,14 @@ inline void along_axis(const at::Tensor &input, int64_t dim, const at::Tensor &i
 
 inline void segments(const at::Tensor &offsets, const at::Tensor &values) {
   vector(values);
-  sorted_in_range(offsets, values.numel() + 1);
-  TORCH_CHECK(offsets.numel() >= 2 && offsets.select(0, 0).item<int64_t>() == 0 &&
-              offsets.select(0, offsets.numel() - 1).item<int64_t>() == values.numel(),
-              "invalid segment endpoints");
-  TORCH_CHECK(values.ge(0).all().item<bool>() &&
-              values.le(std::numeric_limits<int32_t>::max()).all().item<bool>(),
-              "invalid index payload");
+  vector(offsets);
+  TORCH_CHECK(offsets.numel() >= 2, "expected at least two segment endpoints");
+  // Ordered, exact endpoints also imply that all offsets are in range.
+  auto endpoints = offsets.select(0, 0).eq(0).logical_and(offsets.select(0, -1).eq(values.numel()));
+  // Reduce separately so only one full-length payload mask is live at once.
+  auto payload = values.ge(0).all();
+  payload = payload.logical_and(values.le(std::numeric_limits<int32_t>::max()).all());
+  auto valid = endpoints.logical_and(nondecreasing(offsets)).logical_and(payload);
+  TORCH_CHECK(valid.item<bool>(), "invalid segment offsets or index payload");
 }
 } // namespace infini::ops::aten_ops::indices

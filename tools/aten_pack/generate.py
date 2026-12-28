@@ -13,9 +13,10 @@ import torch
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from aten_catalog import select
-from generate_contracts import attribute_literal, read_contract, RULE_DTYPES, ATTRIBUTE_TYPES
+from generate_contracts import attribute_literal, expand_rule, read_contract, RULE_DTYPES, ATTRIBUTE_TYPES
 from generate_suites import check_tensor
-from aten_pack import attributes, direct, fixtures, precision, vjp
+from dtype_variants import fixture_dtypes
+from aten_pack import attributes, direct, fixtures, positive, precision, vjp
 from aten_pack.qualify import checksum
 
 # Dense copies lose view identity. Don't publish a new API for e.g. real(x)
@@ -35,11 +36,11 @@ TYPES = {"int": ("int64_t", 0), "float": ("double", 0.0), "bool": ("bool", False
          "number": ("double", 0.0), "List[int]": ("std::vector<int64_t>", [])}
 
 
-def tensor_case(x, write, dtypes, *, accept_empty=False):
+def tensor_case(x, write, *, accept_empty=False):
     if isinstance(x, list):
         if not x:
             raise ValueError("empty list")
-        return [tensor_case(t, write, dtypes, accept_empty=accept_empty) for t in x]
+        return [tensor_case(t, write, accept_empty=accept_empty) for t in x]
     if x is None and not write:
         return None
     if not isinstance(x, dict) or not (x.get("values") or (write and accept_empty and
@@ -48,7 +49,6 @@ def tensor_case(x, write, dtypes, *, accept_empty=False):
     t = copy.deepcopy(x)
     if t["dtype"] == "bool":
         t["values"] = list(map(int, t["values"]))
-    dtypes.add(t["dtype"])
     if write:
         t["expected"] = t["values"]
         t["values"] = [0] * len(t["expected"])
@@ -97,7 +97,6 @@ def lower(name, op, sample, *, backward=False, allow_rng=False, gradient=None,
     (args, kwargs), result = sample
     attrs, signature, checks, calls, outputs = [], [], [], [], []
     case = dict(name="dense", attributes={})
-    dtypes = set()
     real = []
     uses_output_device = False
     for i, arg in enumerate(op.arguments):
@@ -116,7 +115,7 @@ def lower(name, op, sample, *, backward=False, allow_rng=False, gradient=None,
             if kind != "Tensor":
                 field["list" if kind.startswith("List[") else "optional"] = True
             signature.append(field)
-            case[key] = tensor_case(value, False, dtypes)
+            case[key] = tensor_case(value, False)
             checks.append(f"f.read(a.{key});")
             if arg.name in complex_inputs:
                 checks.append(complex_guard(key))
@@ -215,7 +214,7 @@ def lower(name, op, sample, *, backward=False, allow_rng=False, gradient=None,
         if str(arg.type) != "Tensor":
             field["list"] = True
         signature.append(field)
-        case[key] = tensor_case(results[i], True, dtypes, accept_empty=accept_empty)
+        case[key] = tensor_case(results[i], True, accept_empty=accept_empty)
         writer = "write_optional_empty" if accept_empty else "write"
         checks.append(f"f.{writer}(a.{key});")
         check = "check"
@@ -231,7 +230,7 @@ def lower(name, op, sample, *, backward=False, allow_rng=False, gradient=None,
         cotangent, derivatives = gradient.reference(real)
         case = {k: v for k, v in case.items() if not k.startswith("out")}
         args = {arg.name: i for i, arg in enumerate(op.arguments)}
-        case["grad_output"] = tensor_case(cotangent, False, dtypes)
+        case["grad_output"] = tensor_case(cotangent, False)
         signature = [{"read": "grad_output"}] + [
             f for f in signature[:original] if f["read"][6:] not in gradient.metadata]
         checks = [f'f.read(a.{field["read"]});' for field in signature]
@@ -239,7 +238,7 @@ def lower(name, op, sample, *, backward=False, allow_rng=False, gradient=None,
         for j, key in enumerate(gradient.wrt):
             dst = f"out{j}"
             signature.append({"write": dst})
-            case[dst] = tensor_case(derivatives[j], True, dtypes)
+            case[dst] = tensor_case(derivatives[j], True)
             checks.append(f"f.write(a.{dst});")
             calls[args[key]] = (f"tape.metadata(s, a.{dst});" if key in gradient.metadata else
                                 f"tape.input(s, a.input_{key});")
@@ -255,8 +254,8 @@ def lower(name, op, sample, *, backward=False, allow_rng=False, gradient=None,
     elif backward:
         cotangents, derivatives = vjp.fixture(fn, pos, named)
         case = {k: v for k, v in case.items() if not k.startswith("out")}
-        case["cotangents"] = tensor_case(cotangents, False, dtypes)
-        case["out0"] = tensor_case(derivatives, True, dtypes)
+        case["cotangents"] = tensor_case(cotangents, False)
+        case["out0"] = tensor_case(derivatives, True)
         signature = signature[:original] + [{"read": "cotangents", "list": True},
                                            {"write": "out0", "list": True}]
         checks = checks[:original] + ["f.read(a.cotangents);", "f.write(a.out0);"]
@@ -270,9 +269,11 @@ def lower(name, op, sample, *, backward=False, allow_rng=False, gradient=None,
     spec = dict(id="infini." + name, version=1, overload="Tensor.out", signature=signature,
                 attributes=attrs, rule={"header": f"aten_pack/{name}.h",
                 "symbol": "infini::ops::rules::dense::validate_" + name, "version": 1},
-                dtypes=sorted(dtypes), semantics=semantics + str(op),
+                semantics=semantics + str(op),
                 limits="Nonempty dense disjoint destinations. Unexposed parameters use schema defaults. "
                        "ATen checks argument constraints and result metadata during execution.")
+    # VJPs may have discarded forward-only indices and saved metadata.
+    spec["dtypes"] = sorted(fixture_dtypes(expand_rule(spec), [case]))
     if accept_empty:
         spec["limits"] = spec["limits"].replace("Nonempty dense disjoint destinations.",
                                                  "Dense disjoint destinations, including empty results.")
@@ -445,6 +446,7 @@ def generate(out, captures, dispatch=None, *, mode="both", evidence=None, dtypes
         for sample in sorted(captures[schema], key=lambda s: len(str(s))):
             try:
                 spec, suite, header, body, cpp = replay(name, op, sample, backward=backward, defer_body=True)
+                positive.augment(name, op, spec, suite, lower)
             except (ValueError, AssertionError, TypeError, RuntimeError, AttributeError) as exc:
                 gaps[name] = str(exc).split("\n")[0][:160]
                 continue

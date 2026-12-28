@@ -159,11 +159,15 @@ def check_tensor(value, output=False, dtype_domain=None):
     if (
         not isinstance(value, dict)
         or not required <= set(value)
-        or set(value) - required - ({"strides", "dtype", "atol", "storage"} if dtype_domain else {"strides"})
+        or set(value) - required - ({"strides", "dtype", "atol", "rtol", "storage"} if dtype_domain else {"strides"})
     ):
         raise ValueError("invalid public suite tensor")
-    if "atol" in value:
-        tolerance = value["atol"]
+    if "rtol" in value and (
+        not output or value.get("dtype", "float32") not in ("float16", "bfloat16", "float32", "float64")
+    ):
+        raise ValueError("relative tolerance requires a floating-point output")
+    for field in ("atol", "rtol"):
+        tolerance = value.get(field, 0)
         if type(tolerance) not in (int, float) or not math.isfinite(tolerance) or tolerance < 0:
             raise ValueError("tensor-case tolerance must be finite and nonnegative")
     if dtype_domain and (value.get("dtype", "float32") not in dtype_domain or
@@ -370,6 +374,10 @@ def emit_tensor_cases(spec, case, component, *, device_type=None, context=None, 
                     fields += [integer_tensor_values(entry["values"]), integer_tensor_values(expected), host]
                 elif host == "true":
                     fields += ["{}", "{}", host]
+                if "rtol" in entry:
+                    if not double_precision:
+                        fields = fields[:7] + ["{}", "{}", host, "{}", "{}"]
+                    fields += ["{}", "{}", attribute_literal("float", entry["rtol"])]
                 entries.append("testing::TensorCase{" + ", ".join(fields) + "}")
         if tensor.get("list", False):
             bindings.append(f"std::vector<Tensor> {name}; {name}.reserve({len(values)});")
@@ -469,6 +477,7 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
     count = 0
     nvidia_count = 0
     merged = {}
+    rejected_dtypes = {}
     session_cases = {}
     shared_cases = {}
     components = {}
@@ -481,7 +490,8 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
         if (
             not isinstance(suite, dict)
             or not {"contract", "cases"} <= set(suite)
-            or set(suite) - {"contract", "cases", "component", "oracle", "external_driver", "session_cases", "shared_cases"}
+            or set(suite) - {"contract", "cases", "component", "oracle", "external_driver",
+                             "session_cases", "shared_cases", "rejected_dtypes"}
         ):
             raise ValueError("invalid public suite fields")
         key = suite["contract"]
@@ -510,6 +520,16 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
         portable = component == PORTABLE_CASES
         if component is not None:
             check_component(component)
+        # An SDK exclusion belongs only to mandatory rejection fixtures.
+        # It must never widen a positive case or the generated contract guard.
+        rejected = suite.get("rejected_dtypes", [])
+        if "rejected_dtypes" in suite and (
+            not portable or not isinstance(rejected, list) or not rejected
+            or any(not isinstance(dt, str) or dt not in RULE_DTYPES or dt in spec["dtypes"] for dt in rejected)
+            or len(set(rejected)) != len(rejected)
+        ):
+            raise ValueError("invalid rejected dtype domain")
+        untested = set(rejected)
         # A mandatory tensor fixture uses the standard adapter even when the
         # historical component has its own storage or reference generator.
         shared = suite.get("shared_cases", [])
@@ -559,6 +579,10 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
                 raise ValueError("unknown suite invocation scalar")
             for field in invocation:
                 attribute_literal(field["type"], live_values.get(field["name"], field["default"]))
+            dtype_domain = spec["dtypes"] if tensor_cases else None
+            probe = rejected and index_in_suite < len(suite["cases"]) and case.get("expect_reject") == "contract"
+            if probe:
+                dtype_domain = spec["dtypes"] + rejected
             for index, tensor in enumerate(spec["tensors"]):
                 if case[tensor["name"]] is None and tensor.get("optional", False):
                     continue
@@ -567,12 +591,13 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
                         tensor_cases or (component is not None and index == len(tensor_names) - 1)
                     )
                 )
-                dtype_domain = spec["dtypes"] if tensor_cases else None
                 if tensor.get("list", False):
                     if dtype_domain is None or not isinstance(case[tensor["name"]], list):
                         raise ValueError("tensor lists require tensor_cases with an array of tensor data")
                     for entry in case[tensor["name"]]:
                         check_tensor(entry, writes, dtype_domain)
+                        if probe:
+                            untested.discard(entry.get("dtype", "float32"))
                 else:
                     entry = case[tensor["name"]]
                     if isinstance(entry, dict) and "placement" in entry:
@@ -585,6 +610,8 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
                           and component is not None and (portable or component["device"] != "cpu")):
                         raise ValueError("suite must explicitly place host control tensors")
                     check_tensor(entry, writes, dtype_domain)
+                    if probe:
+                        untested.discard(entry.get("dtype", "float32"))
             attrs = case["attributes"]
             if not isinstance(attrs, dict) or set(attrs) - {
                 a["name"] for a in spec["attributes"]
@@ -610,6 +637,10 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
                 count += 1
                 continue
             raise ValueError("an explicit tensor_cases component is required")
+        if untested:
+            raise ValueError(f"missing mandatory dtype rejection probes: {sorted(untested)}")
+        if rejected:
+            rejected_dtypes.setdefault(key, set()).update(rejected)
     if covered != set(specs):
         raise ValueError("every selected contract requires a nonempty public suite")
     if tensor_output_dir:
@@ -620,6 +651,8 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
             if components[key] != PORTABLE_CASES:
                 continue
             canonical = dict(contract=key, cases=cases, component=PORTABLE_CASES)
+            if key in rejected_dtypes:
+                canonical["rejected_dtypes"] = sorted(rejected_dtypes[key])
             for field, group in (("shared_cases", shared_cases), ("session_cases", session_cases)):
                 if key in group:
                     canonical[field] = group[key]
@@ -645,6 +678,7 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
                     {
                         "contract": key,
                         "cases": cases,
+                        **({"rejected_dtypes": sorted(rejected_dtypes[key])} if key in rejected_dtypes else {}),
                         **({"shared_cases": shared_cases[key]} if key in shared_cases else {}),
                         **({"session_cases": session_cases[key]} if key in session_cases else {}),
                         **({"oracle": oracles[key]} if key in oracles else {}),

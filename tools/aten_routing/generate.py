@@ -72,6 +72,11 @@ def sample_cases():
             yield case
         yield dict(case, name="first_tied_max_"+dt, logits=tensor((3,), [0, 2, 2], dt),
                    attributes=dict(attrs, top_k=1), out=dst((1,), [1], "int64"))
+        for width in (513, 2049):
+            values = [-5] * width
+            values[width - 2:] = [-1, -1]
+            yield dict(case, name=f"negative_tie_{dt}_{width}", logits=tensor((width,), values, dt),
+                       attributes=dict(attrs, top_k=1), out=dst((), [width - 2]))
     for key, value in (("uniform", -1.), ("top_k", 0), ("temperature", -1.), ("top_p", 2.)):
         yield reject(case, "bad_"+key, attributes=dict(attrs, **{key: value}))
 
@@ -144,6 +149,8 @@ def generate(root, target):
     manifest = dict(device=device, torch=version, trial=True, generated={}, unavailable={})
     for part in ("providers", "include/routing", "contracts/functional", "suites/functional"):
         (root/part).mkdir(parents=True, exist_ok=False)
+    if device == "nvidia":
+        shutil.copytree(HERE/"cuda", root/"cuda")
     shutil.copy(HERE/"routing.cc", root/"providers")
     shutil.copy(HERE/"rules.h", root/"include/routing")
     shutil.copy(HERE.parent/"aten_pack/dense.h", root/"include/routing")

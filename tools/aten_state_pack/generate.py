@@ -68,7 +68,7 @@ def cases(row, fn):
                 fn(**args)
                 for key, t in inputs.items():
                     write = key in row["states"]
-                    data = tensor_case(_encode(work[key].to(t.dtype) if write else t), write, set())
+                    data = tensor_case(_encode(work[key].to(t.dtype) if write else t), write)
                     data["values"] = _encode(t)["values"]
                     if strides:
                         data["strides"] = strides
@@ -191,7 +191,23 @@ Support validate_{name}(const Context &, const A &a, const V &v, bool execution,
     return Support::No("unqualified state tensor dtype combination");
   }}"""
         recheck = 'if (auto ok = accepts(a,v); !ok) throw std::runtime_error(ok.reason);\n    '
+        supported = {dt for combo in allowed for dt in combo}
+        excluded = sorted(set(spec["dtypes"]) - supported)
+        spec["dtypes"] = [dt for dt in spec["dtypes"] if dt in supported]
         suite["cases"] = [c for c in suite["cases"] if c.get("expect_reject") or profile(row,c) in allowed]
+        if excluded:
+            suite["rejected_dtypes"] = excluded
+            # Exercise the metadata guard even when a device silently narrows storage.
+            # Exact sentinels ensure transfers cannot obscure a write before rejection.
+            for dtype in excluded:
+                bad = deepcopy(suite["cases"][0])
+                bad.update(name="unsupported_" + dtype, expect_reject="contract")
+                for key in fields:
+                    t = bad[key]
+                    t.update(dtype=dtype, values=[1] * len(t["values"]))
+                    if key in row["states"]:
+                        t["expected"] = t["values"][:]
+                suite["cases"].append(bad)
     body = f"""struct Impl{cpp} : Kernel<contracts::{cpp}> {{
   {admission}
   static c10::List<at::Tensor> pack(const at::Tensor &t) {{

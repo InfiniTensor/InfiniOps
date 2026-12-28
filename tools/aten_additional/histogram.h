@@ -1,7 +1,9 @@
 #pragma once
 
+#include <ATen/Dispatch.h>
 #include <ATen/ops/aminmax.h>
 #include <ATen/ops/bucketize.h>
+#include <ATen/ops/empty.h>
 #include <ATen/ops/linspace.h>
 #include <ATen/ops/ones_like.h>
 #include <ATen/ops/where.h>
@@ -23,9 +25,19 @@ inline at::Tensor uniform_edges(const at::Tensor &x, std::int64_t bins,
     lo = bounds->front();
     hi = bounds->back();
   } else {
-    const auto extrema = at::aminmax(x);
-    lo = std::get<0>(extrema).item<double>();
-    hi = std::get<1>(extrema).item<double>();
+    // Scalar linspace needs both endpoints on the host. Write the reductions
+    // into adjacent slots so one blocking transfer suffices, without a pack
+    // kernel or a device-side conversion to double.
+    auto extrema = at::empty({2}, x.options());
+    auto minimum = extrema.select(0, 0);
+    auto maximum = extrema.select(0, 1);
+    at::aminmax_out(minimum, maximum, x);
+    const auto host = extrema.cpu();
+    AT_DISPATCH_FLOATING_TYPES_AND2(at::kHalf, at::kBFloat16, host.scalar_type(), "histogram_range", [&] {
+      const auto *p = host.const_data_ptr<scalar_t>();
+      lo = static_cast<double>(p[0]);
+      hi = static_cast<double>(p[1]);
+    });
   }
   TORCH_CHECK(std::isfinite(lo) && std::isfinite(hi) && lo <= hi, "invalid histogram range");
   if (lo == hi) {

@@ -52,12 +52,23 @@ def cases():
            "Split the last dimension into gate and value halves. Multiply GELU(gate) by value "
            "in FP32, rounding once. approximate_tanh selects the tanh approximation.", gelu)
     z = [a * (1 + b) / math.sqrt(1.5 + 1e-6) for a, b in zip(x[:4], x[4:])]
+    rms = [dict(name="signed", attributes={}, input=tensor([1, 4], x[:4]),
+                weight=tensor([4], x[4:]), out=tensor([1, 4], z, output=True))]
+    # Six unit entries per eight elements and eps=1/4 make the first row's
+    # inverse RMS exactly one. The second row exercises the zero input limit.
+    for dtype, width in (("float16", 8), ("bfloat16", 16)):
+        row = [-1, 0, 1, -1, 1, 1, 0, -1] * (width // 8)
+        weights = [-1, 0, .5, -.5, -2, 1, .25, -.25] * (width // 8)
+        zeros = [0] * width
+        expected = [a * (1 + b) for a, b in zip(row, weights)] + zeros
+        rms.append(dict(name="zero_row_" + dtype, attributes=dict(eps=.25),
+                        input=dict(tensor([2, width], row + zeros), dtype=dtype),
+                        weight=dict(tensor([width], weights), dtype=dtype),
+                        out=dict(tensor([2, width], expected, output=True), dtype=dtype, atol=0)))
     yield ("normalization/rms_norm_offset", ["input", "weight", {"write": "out"}],
            [dict(name="eps", type="float", default=1e-6)],
            "Compute x*(1+weight)/sqrt(mean(x*x)+eps) in FP32 over the last axis. "
-           "Weight is a matching vector. Epsilon is finite and positive.",
-           [dict(name="signed", attributes={}, input=tensor([1, 4], x[:4]),
-                 weight=tensor([4], x[4:]), out=tensor([1, 4], z, output=True))])
+           "Weight is a matching vector. Epsilon is finite and positive.", rms)
     left = [float((i % 7) - 2) for i in range(64)]
     right = [float((i % 5) - 1) for i in range(64)]
     both = [(l + 2 * r) / 3 for l, r in zip(left, right)]
