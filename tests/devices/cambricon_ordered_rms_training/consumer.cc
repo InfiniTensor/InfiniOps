@@ -29,15 +29,19 @@ void provider_domain() {
   c.stream = q.value;
   const Policy f{std::string("cambricon.bang.ordered.") + F::key};
   const Policy b{std::string("cambricon.bang.ordered.") + B::key};
-  for (std::size_t n : {1, 1024, 1025}) {
-    for (std::size_t width : {2559, 2560, 2561}) {
+  for (std::size_t n : {1, 1024, 1025, 4096, 4097}) {
+    for (std::size_t width : {255, 256, 257, 2559, 2560, 2561}) {
       Tensor x(nullptr, {n, width}, bf, dev), w(nullptr, {width}, bf, dev);
       Tensor r(nullptr, {n}, DataType::kFloat32, dev);
-      const bool ok = n <= 1024 && width == d;
+      const bool ok = (n <= 1024 && width == d) || (n <= 4096 && width == 256);
       require(bool(reg.can_prepare<F>(c, {x, {}, w, {}, x, r}, {}, f)) == ok, "forward domain");
       require(bool(reg.can_prepare<B>(c, {x, {}, x, w, r, x, {}, {}}, {}, b)) == ok, "backward domain");
     }
   }
+  Tensor head(nullptr, {2, 256}, bf, dev), wh(nullptr, {256}, bf, dev);
+  Tensor rh(nullptr, {2}, DataType::kFloat32, dev);
+  require(!reg.can_prepare<F>(c, {head, head, wh, head, head, rh}, {}, f), "head skip");
+  require(!reg.can_prepare<B>(c, {head, {}, head, wh, rh, head, head, {}}, {}, b), "head dskip");
   Tensor x(nullptr, {2, d}, bf, dev), w(nullptr, {d}, bf, dev);
   Tensor r(nullptr, {2}, DataType::kFloat32, dev);
   Tensor padded(nullptr, {2, d}, bf, dev, {d + 1, 1});
@@ -49,7 +53,7 @@ void provider_domain() {
   require(!reg.can_prepare<B>(c, {x, {}, x, w, r, x, {}, strided}, {}, b), "strided dw");
 }
 
-void trial(std::size_t n, bool residual, bool weight_grad, bool sum_grad) {
+void trial(std::size_t d, std::size_t n, bool residual, bool weight_grad, bool sum_grad) {
   const auto &reg = sdk::global_registry();
   const Device dev(Device::Type::kCambricon, 0);
   Context c(dev);
@@ -184,10 +188,13 @@ int main() {
   infini::rt::set_runtime_device_type(infini::ops::Device::Type::kCambricon);
   provider_domain();
   cancellation();
+  for (int n : {1, 63, 64, 65, 1204, 3256, 4095, 4096})
+    for (bool dw : {false, true})
+      trial(256, n, false, dw, false);
   for (int n : {1, 329, 330, 331, 1024})
     for (bool res : {false, true})
       for (bool dw : {false, true}) {
-        trial(n, res, dw, res);
-        if (res) trial(n, true, dw, false);
+        trial(d, n, res, dw, res);
+        if (res) trial(d, n, true, dw, false);
       }
 }

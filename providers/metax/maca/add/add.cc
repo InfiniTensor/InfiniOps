@@ -11,6 +11,8 @@
 #include <cstdint>
 #include <limits>
 
+#include "../common/binary_plane.cuh"
+
 namespace {
 using namespace infini::ops;
 using Contract = contracts::Add;
@@ -199,6 +201,10 @@ public:
                            reinterpret_cast<std::uintptr_t>(args.other.data()) |
                            reinterpret_cast<std::uintptr_t>(args.out.data());
     metax_training::Backend::check_launch();
+    if (layout_ == AddLayout::Generic && metax_plane::run(stream, args, AddOp<device>{alpha})) {
+      metax_training::Backend::check_launch();
+      return;
+    }
     if (layout_ == AddLayout::Generic || addresses % 16) {
       // A qualified scalar broadcast already uses the alias-safe linear
       // scalar kernel. Only the dense fallback needs another launch path.

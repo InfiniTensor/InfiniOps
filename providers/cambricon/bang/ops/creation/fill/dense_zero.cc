@@ -27,15 +27,20 @@ void launch_bang_dense_zero(void *dst, int bytes, cnrtQueue_t queue) {
 #include <infini/ops/contracts/fill.h>
 #include <infini/ops/online.h>
 #include <cstring>
+#include <limits>
 
 namespace {
 struct DenseZero final : sdk::Implementation<contracts::Fill> {
   static Support supports(const Context &ctx, const Args &a, const Attrs &v) {
     const auto &out = a.out;
     // Bound byte offsets including the increment after the final store.
+    // Limit dense BF16 storage to 512 MiB. Include the increment on
+    // the last iteration of every worker in the signed offset bound.
+    constexpr unsigned max_elements = 1u << 28;
+    static_assert(2u * max_elements + 32u * 16384u <= std::numeric_limits<int>::max());
     if (v.value != 0. || std::signbit(v.value) || out.dtype() != DataType::kBFloat16 ||
-        !out.IsContiguous() || out.numel() < 32768 || out.numel() > (1u << 25))
-      return Support::No("requires dense BF16, positive zero and 64 KiB to 64 MiB");
+        !out.IsContiguous() || out.numel() < 32768 || out.numel() > max_elements)
+      return Support::No("requires dense BF16, positive zero and 64 KiB to 512 MiB");
     cnrtDeviceProp_t prop{};
     if (ctx.device.type() != Device::Type::kCambricon || !active_queue(ctx) ||
         cnrtGetDeviceProperties(&prop, ctx.device.index()) != cnrtSuccess ||

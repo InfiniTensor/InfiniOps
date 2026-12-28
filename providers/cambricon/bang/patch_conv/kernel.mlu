@@ -28,6 +28,9 @@ constexpr int lanes = 64;
 constexpr int block = 64;
 constexpr int side = 14;
 constexpr int taps = 3 * side * side;
+// Separate output-channel tiling only. Each lane follows the original
+// 588 multiply/add pairs and retains the same FP32-to-BF16 rounding.
+template<int lanes>
 __mlu_global__ void ordered_rgb(const Word *x, const Word *w, const Word *bias,
                                 Word *out, PatchLayout p) {
   if (__is_mpu()) return;
@@ -132,7 +135,14 @@ void launch_patch_conv(const void *x, const void *w, const void *b, void *out,
   const int elements = layout.images * layout.channels * layout.patch_rows * layout.pixels;
   if (elements >= 512 && layout.inputs == 3 && layout.patch_height == side &&
       layout.patch_width == side && layout.channels % lanes == 0) {
-    ordered_rgb<<<grid,cnrtFuncTypeUnion1,queue>>>(static_cast<const Word *>(x), static_cast<const Word *>(w),
+    // Reuse the same input slice across six times as many independent
+    // output channels. Limit the large tile to full strips and enough
+    // independent work items to occupy the grid.
+    if (layout.channels % 384 == 0 && layout.pixels % tile == 0 &&
+        elements / (tile * 384) >= 64) {
+      ordered_rgb<384><<<grid,cnrtFuncTypeUnion1,queue>>>(static_cast<const Word *>(x),
+          static_cast<const Word *>(w), static_cast<const Word *>(b), static_cast<Word *>(out), layout);
+    } else ordered_rgb<64><<<grid,cnrtFuncTypeUnion1,queue>>>(static_cast<const Word *>(x), static_cast<const Word *>(w),
         static_cast<const Word *>(b), static_cast<Word *>(out), layout);
   } else {
     patch_conv<<<grid,cnrtFuncTypeUnion1,queue>>>(static_cast<const Word *>(x),static_cast<const Word *>(w),

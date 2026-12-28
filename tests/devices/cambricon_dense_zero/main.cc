@@ -17,7 +17,7 @@ const Policy original{std::string("pilot.cambricon.fill.0:") + Fill::hash};
 
 void exercise(Context &ctx, Queue &first, Queue &second, std::size_t n) {
   const auto &r = sdk::global_registry();
-  const bool eligible = n >= 32768 && n <= (1u << 25);
+  const bool eligible = n >= 32768 && n <= (1u << 28);
   const bool selected = eligible && n >= 131072 && r.has_selector<Fill>(ctx.device.type());
   Buffer storage((n + 64) * sizeof(Word));
   auto bind = [&](Buffer &b, int offset) {
@@ -103,7 +103,8 @@ int main() try {
   Queue a, b;
   std::cout << "logical0=" << prop.name << " uuid=" << uuid << std::endl;
   for (auto n : {32767, 32768, 32769, 131071, 131072, 131073, 262143, 262144, 262145,
-                 768512, 1 << 25, (1 << 25) + 1})
+                 768512, 1 << 25, (1 << 25) + 1, 327 * 262208, 407 * 262208,
+                 458 * 262208, 1 << 28, (1 << 28) + 1})
     exercise(ctx, a, b, n);
   exclusions(ctx);
   std::cout << "PASS exclusions" << std::endl;

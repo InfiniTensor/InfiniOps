@@ -44,7 +44,7 @@ float *floats(const Tensor &t) { return static_cast<float *>(const_cast<void *>(
 // workspace on execution. The three child plans share the aligned tail.
 struct Layout {
   Device dev;
-  std::size_t n;
+  std::size_t n, width;
   float *base;
   bool dw;
   std::size_t matrix() const { return n * width; }
@@ -80,17 +80,27 @@ class Ordered final : public sdk::Implementation<C> {
   static Layout layout(const Args &a, float *base = nullptr) {
     bool dw = false;
     if constexpr (back) dw = a.dw.has_value();
-    return {a.x.device(), a.x.size(0), base, dw};
+    return {a.x.device(), a.x.size(0), a.x.size(1), base, dw};
   }
 
 public:
   static Support accepts(const Context &c, const Args &a, const Attrs &) {
     // The vector kernel pads to 64 rows. Bound every matrix offset and
     // scratch extent before constructing the child plans or narrowing to int.
-    constexpr int max_rows = 1024;
-    static_assert(max_rows % 64 == 0 && max_rows <= std::numeric_limits<int>::max() / width);
-    if (a.x.size(1) != width || a.x.size(0) > max_rows)
-      return Support::No("ordered MLU RMSNorm requires width 2560 and at most 1024 rows");
+    static_assert(max_rows<model_width> % 64 == 0 && max_rows<head_width> % 64 == 0);
+    static_assert(max_rows<model_width> <= std::numeric_limits<int>::max() / model_width);
+    static_assert(max_rows<head_width> <= std::numeric_limits<int>::max() / head_width);
+    if (a.x.size(1) == head_width) {
+      if (a.x.size(0) > max_rows<head_width>)
+        return Support::No("too many ordered RMSNorm head rows");
+      if constexpr (back) {
+        if (a.dskip) return Support::No("no residual for ordered RMSNorm head rows");
+      } else {
+        if (a.skip) return Support::No("no residual for ordered RMSNorm head rows");
+      }
+    } else if (a.x.size(1) != model_width || a.x.size(0) > max_rows<model_width>) {
+      return Support::No("unsupported ordered RMSNorm shape");
+    }
     bool dense = true;
     C::visit_tensors(a, [&](const char *, const Tensor &t, const char *) {
       dense = dense && t.IsContiguous();
@@ -155,7 +165,7 @@ public:
     sub.workspace = l.base + l.bytes() / sizeof(float);
     sub.workspace_size_in_bytes = bytes_ - l.bytes();
     auto q = static_cast<cnrtQueue_t>(c.stream);
-    Rows data{read(a.x), read(a.w), int(l.n), nullptr, floats(a.r)};
+    Rows data{read(a.x), read(a.w), int(l.n), int(l.width), nullptr, floats(a.r)};
     data.matrix = l.base;
     data.rows = l.vec(0);
     rows_->validate_execution(sub, l.rows());

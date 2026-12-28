@@ -88,6 +88,36 @@ __global__ void forward_kernel(const T *x, const T *weight, const T *bias, T *ou
   }
 }
 
+// Preserve the original column-by-column FP32 addition order. Coalesce both
+// reads and the output write, including the second pass over the row.
+template <class T>
+__global__ void ordered_dx(const T *dy, const T *x, const T *weight,
+                           const float *mean, const float *rstd, T *dx, int width) {
+  const int r = blockIdx.x, offset = r * width;
+  const float avg = mean[r], inv = rstd[r];
+  __shared__ float weighted[1024], centered[1024], sums[2];
+  for (int c = threadIdx.x; c < width; c += blockDim.x) {
+    float g = static_cast<float>(dy[offset+c]);
+    if (weight) g *= static_cast<float>(weight[c]);
+    weighted[c] = g;
+    centered[c] = (static_cast<float>(x[offset+c]) - avg) * inv;
+  }
+  __syncthreads();
+  if (threadIdx.x == 0) {
+    float s = 0.0f, ns = 0.0f;
+#pragma unroll 16
+    for (int i = 0; i < width; ++i) {
+      s += weighted[i];
+      ns += weighted[i] * centered[i];
+    }
+    sums[0] = s;
+    sums[1] = ns;
+  }
+  __syncthreads();
+  for (int c = threadIdx.x; c < width; c += blockDim.x)
+    dx[offset+c] = static_cast<T>(inv * (weighted[c] - (sums[0] + centered[c]*sums[1]) / width));
+}
+
 template <class T>
 __global__ void input_grad_kernel(const T *dy, const T *x, const T *weight,
                                   const float *mean, const float *rstd, T *dx,
@@ -162,12 +192,18 @@ template <class T, class Backend> void launch_backward(const Context &ctx, const
   int width = a.input.size(-1), rows = a.input.numel() / width;
   auto stream = static_cast<typename Backend::Stream>(ctx.stream);
   if (a.grad_input) {
-    input_grad_kernel<T><<<blocks(rows), 128, 0, stream>>>(read<T>(a.grad_out), read<T>(a.input),
+    if (Backend::device == Device::Type::kNvidia && width >= 256 && width <= 1024 && rows >= 256) {
+      ordered_dx<T><<<rows, 128, 0, stream>>>(read<T>(a.grad_out), read<T>(a.input),
+          optional_read<T>(a.weight), read<float>(a.mean), read<float>(a.rstd), write<T>(*a.grad_input), width);
+    } else {
+      input_grad_kernel<T><<<blocks(rows), 128, 0, stream>>>(read<T>(a.grad_out), read<T>(a.input),
         optional_read<T>(a.weight), read<float>(a.mean), read<float>(a.rstd), write<T>(*a.grad_input), rows, width);
+    }
     Backend::check_launch();
   }
   if (a.grad_weight || a.grad_bias) {
-    param_grad_kernel<T><<<blocks(width), 128, 0, stream>>>(read<T>(a.grad_out), read<T>(a.input),
+    const int threads = (Backend::device == Device::Type::kNvidia && width >= 256 && width <= 4096) ? 32 : 128;
+    param_grad_kernel<T><<<std::min(65535, 1+(width-1)/threads), threads, 0, stream>>>(read<T>(a.grad_out), read<T>(a.input),
         read<float>(a.mean), read<float>(a.rstd), optional_write<T>(a.grad_weight), optional_write<T>(a.grad_bias), rows, width);
     Backend::check_launch();
   }

@@ -3,11 +3,13 @@
 
 namespace infini::ops::cambricon::ordered {
 using Word = unsigned short;
-constexpr int width = 2560;
+constexpr int model_width = 2560;
+constexpr int head_width = 256;
+template<int Width> constexpr int max_rows = Width == head_width ? 4096 : 1024;
 
 struct Rows {
   const Word *x, *w;
-  int count;
+  int count, width;
   Word *out;
   const float *r;
   const Word *second = nullptr; // skip or dy

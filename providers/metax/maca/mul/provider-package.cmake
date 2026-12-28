@@ -14,7 +14,7 @@ infiniops_stage_cuda_style_inputs("${INFINIOPS_METAX_MUL_PINNED_OPS}"
   "${CMAKE_CURRENT_LIST_DIR}/native-source.sha256" "${_metax_mul_native}" "Mul")
 
 infiniops_add_provider_package(NAME metax_maca_mul ROOT "${CMAKE_CURRENT_LIST_DIR}"
-  PRIVATE_HEADERS native-source.sha256 context.h ../common/primary_handle.h ../training_backend.h
+  PRIVATE_HEADERS native-source.sha256 ../common/binary_plane.cuh context.h ../common/primary_handle.h ../training_backend.h
     submission.h ../../../common/cuda_style/metadata.h ../../../common/cuda_style/mul/submission.h ../../../common/cuda_style/binary/submission.h
   REQUIRES_CONTRACTS arithmetic/mul
   SOURCES mul.cc LANGUAGES CXX CUDA_RUNTIME maca

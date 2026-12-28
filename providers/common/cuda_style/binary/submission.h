@@ -59,6 +59,24 @@ __global__ void inline_binary_kernel(Storage *out, const Storage *input,
   out[out_index] = KernelPolicy::template apply<device>(input[input_index], other[other_index], attrs...);
 }
 
+// One block traverses only a single head (axis 1). Fold the outer
+// singleton away, keep one 32-bit division and full-width physical strides.
+template <Device::Type device, class Storage, class KernelPolicy, class... Attributes>
+__global__ void plane_binary_kernel(Storage *out, const Storage *lhs, const Storage *rhs,
+                                    InlineBinaryLayout layout, std::uint32_t width,
+                                    std::uint32_t plane, Attributes... attrs) {
+  const std::uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= plane) return;
+  const auto h = static_cast<Tensor::Stride>(blockIdx.y);
+  const auto row = i / width;
+  const auto r = static_cast<Tensor::Stride>(row);
+  const auto c = static_cast<Tensor::Stride>(i - row * width);
+  const auto x = h * layout.input_strides[1] + r * layout.input_strides[2] + c * layout.input_strides[3];
+  const auto y = h * layout.other_strides[1] + r * layout.other_strides[2] + c * layout.other_strides[3];
+  const auto z = h * layout.out_strides[1] + r * layout.out_strides[2] + c * layout.out_strides[3];
+  out[z] = KernelPolicy::template apply<device>(lhs[x], rhs[y], attrs...);
+}
+
 // Two non-singleton axes share the same coordinates, including for
 // sliced rows and broadcast operands. Keep physical offsets full width.
 struct RowBinaryLayout {
@@ -220,6 +238,18 @@ public:
             return;
           }
           if (inline_layout_) {
+            if constexpr (device == Device::Type::kNvidia) {
+              if (rank_ == 4 && layout_.shape[0] == 1 &&
+                  layout_.shape[1] > 0 && layout_.shape[1] <= 65535 &&
+                  layout_.shape[3] >= 32 && elements_ <= 0x7fffffffu) {
+                const auto plane = static_cast<std::uint32_t>(elements_ / layout_.shape[1]);
+                const dim3 planes((plane + block.x - 1) / block.x, layout_.shape[1]);
+                plane_binary_kernel<device, Storage, KernelPolicy><<<planes, block, 0, stream>>>(
+                    static_cast<Storage *>(out), static_cast<const Storage *>(input),
+                    static_cast<const Storage *>(other), layout_, layout_.shape[3], plane, attrs...);
+                return;
+              }
+            }
             inline_binary_kernel<device, Storage, KernelPolicy><<<grid, block, 0, stream>>>(
                 static_cast<Storage *>(out), static_cast<const Storage *>(input),
                 static_cast<const Storage *>(other), layout_, elements_, rank_, out_contiguous_,
