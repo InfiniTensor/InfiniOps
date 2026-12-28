@@ -1,0 +1,125 @@
+#include <ATen/ATen.h>
+#include <c10/hip/HIPGuard.h>
+#include <c10/hip/HIPStream.h>
+#include <infini/ops/hygon_sparse.h>
+#include <torch/csrc/utils/pybind.h>
+
+#include "kernels.h"
+
+namespace lightop::fp4_mqa {
+at::Tensor fp8_fp4_mqa_logits(
+    const std::tuple<at::Tensor, std::optional<at::Tensor>>&,
+    const std::tuple<at::Tensor, at::Tensor>&, const at::Tensor&,
+    const at::Tensor&, const at::Tensor&, bool, long,
+    const std::optional<std::vector<at::Tensor>>&,
+    const std::optional<std::vector<long>>&);
+}
+
+namespace {
+namespace py = pybind11;
+using T = at::Tensor;
+#if __has_include(<ATen/hip/MemPool.h>)
+using Guard = c10::cuda::CUDAStreamGuard;
+using c10::cuda::getStreamFromExternal;
+#else
+using Guard = c10::hip::HIPStreamGuard;
+using c10::hip::getStreamFromExternal;
+#endif
+struct Context {
+  hipStream_t stream;
+  Guard guard;
+  at::TensorOptions options;
+  Context(int d, void* s)
+      : stream(static_cast<hipStream_t>(s)),
+        guard(getStreamFromExternal(stream, d)),
+        options(at::TensorOptions().device(at::kCUDA, d)) {}
+  T wrap(const void* ptr, at::IntArrayRef shape, at::ScalarType type) const {
+    return at::from_blob(const_cast<void*>(ptr), shape, options.dtype(type));
+  }
+};
+
+template <class F>
+const char* invoke(F fn) {
+  try {
+    fn();
+    auto status = hipGetLastError();
+    if (status != hipSuccess)
+      throw std::runtime_error(hipGetErrorString(status));
+    return nullptr;
+  } catch (const std::exception& e) {
+    thread_local std::string error;
+    error = e.what();
+    return error.c_str();
+  }
+}
+
+// DTK's wheel exposes sparse_prefill_fwd via PyBind, not the dispatcher.
+// Do not retain Python objects across interpreter teardown. All tensors stay
+// on the rank stream. Only this eager entry point needs the GIL.
+T flash(const T& q, const T& kv, const T& ids, const T& sink) {
+  if (!Py_IsInitialized()) throw std::runtime_error("FlashMLA requires Python");
+  py::gil_scoped_acquire gil;
+  try {
+    auto op = py::module_::import("flash_mla.cuda").attr("sparse_prefill_fwd");
+    auto result = op(q, kv, ids, 1.0 / std::sqrt(512.), 512, sink, py::none());
+    return result[py::int_(0)].cast<T>();
+  } catch (py::error_already_set& e) {
+    throw std::runtime_error(e.what());
+  }
+}
+}  // namespace
+
+extern "C" const char* infiniops_hcu_index_logits(
+    int device, void* stream, int rows, int heads, int width, int groups,
+    int cols, int page_size, int pool, const void* q, const void* weights,
+    const uint8_t* keys, const int* pages, const int* requests,
+    const int* lengths, float* logits) {
+  return invoke([&] {
+    TORCH_CHECK(rows > 0 && rows <= 65535 && heads > 0 && groups > 0 &&
+                    groups <= 65535 && width > 0 && width % 4 == 0 &&
+                    int64_t(groups) * width <= INT_MAX && page_size > 0 &&
+                    cols > 0 && pool > 0,
+                "invalid HCU index dimensions");
+    Context c(device, stream);
+    auto ints = c.options.dtype(at::kInt);
+    auto starts = at::empty({rows}, ints), ends = at::empty({rows}, ints);
+    auto maxima = at::zeros({groups}, ints);
+    auto data = at::empty({groups * width, 64}, c.options.dtype(at::kChar));
+    auto scales = at::empty({groups * width}, ints);
+    gather_index(c.stream, rows, width, groups, cols, page_size, pool, keys,
+                 pages, requests, lengths, starts.data_ptr<int>(),
+                 ends.data_ptr<int>(), maxima.data_ptr<int>(), data.data_ptr(),
+                 scales.data_ptr<int>());
+    auto query = c.wrap(q, {rows, heads, 128}, at::kBFloat16);
+    auto w = c.wrap(weights, {rows, heads}, at::kBFloat16).to(at::kFloat);
+    auto y = lightop::fp4_mqa::fp8_fp4_mqa_logits(
+        {query, std::nullopt}, {data, scales}, w, starts, ends, false, width,
+        std::nullopt, std::nullopt);
+    c.wrap(logits, {rows, width}, at::kFloat).copy_(y);
+    mask_holes(c.stream, rows, width, cols, page_size, pool, pages, requests,
+               ends.data_ptr<int>(), starts.data_ptr<int>(), logits);
+  });
+}
+
+extern "C" const char* infiniops_hcu_sparse_prefill(
+    int device, void* stream, int rows, int heads, int count, int local, int k,
+    int pool, const void* q, void* bank, int* joint, const int* physical,
+    const uint8_t* packed, const float* sink, void* out) {
+  return invoke([&] {
+    TORCH_CHECK(rows > 0 && heads > 0 && count > 0 && local > 0 && k >= 0 &&
+                    k <= count && int64_t(rows) * count + local <= INT_MAX &&
+                    (!k || (pool > 0 && physical && packed)),
+                "invalid sparse dimensions");
+    Context c(device, stream);
+    if (k) {
+      auto owners = at::full({pool}, -1, c.options.dtype(at::kInt));
+      gather_unique(c.stream, rows, count, local, k, pool, physical, packed,
+                    owners.data_ptr<int>(), joint, bank);
+    }
+    auto query = c.wrap(q, {rows, heads, 512}, at::kBFloat16);
+    auto kv = c.wrap(bank, {local + rows * k, 1, 512}, at::kBFloat16);
+    auto ids = c.wrap(joint, {rows, 1, count}, at::kInt);
+    auto y = flash(query, kv, ids, c.wrap(sink, {heads}, at::kFloat));
+    c.wrap(out, query.sizes(), at::kBFloat16).copy_(y);
+  });
+}
