@@ -23,6 +23,8 @@
 
 **与"待核"口径的关系**：本 PR 早先版本把上述字段标为"待核"；现已实读 config 全部落实（48 层、hidden 2048、MoE 512 experts/top-10、GDN×3 + 全注意力×1），与子题 3（`qwen3_5`，64 层 / hidden 5120 / GDN×3+全注意力×1）结构同源。
 
+> **上游变动（2026-12-28，InfiniLM #688 `65d8bd1`）**：新增 `fuse_shared_expert_into_routed` 开关（**默认 false**）。开启后共享专家并入路由专家、激活改在 fused MoE runner 内部完成，`SiluAndMul` 调用点会消失；**默认路径不变**（仍由 `Qwen3NextSharedExpert::forward` 调用 `SiluAndMul`）。
+
 ## 2. 热点排序（静态推断，**未 profile**，算力到位后重排定稿）
 
 | 序 | 热点 | 九齿 provider 现状 | 本 PR / 后续 |
