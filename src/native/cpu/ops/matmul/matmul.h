@@ -4,6 +4,7 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
+#include <type_traits>
 #include <utility>
 
 #include "base/matmul.h"
@@ -101,6 +102,10 @@ class Operator<Matmul, Device::Type::kCpu> : public Matmul,
   void Compute(const Tensor input, const Tensor other, Tensor out) const {
     using namespace cpu_matmul_detail;
 
+    using ComputeType = std::conditional_t<IsBFloat16<Device::Type::kCpu, T> ||
+                                               IsFP16<Device::Type::kCpu, T>,
+                                           float, T>;
+
     const std::size_t input_rank = input_shape_.size();
     const std::size_t other_rank = other_shape_.size();
     const std::size_t result_rank = ResultRank(input_rank, other_rank);
@@ -143,7 +148,7 @@ class Operator<Matmul, Device::Type::kCpu> : public Matmul,
 
       const std::size_t contraction_size =
           input_rank == 1 ? input_shape_[0] : input_shape_[input_rank - 1];
-      float sum = 0.0F;
+      ComputeType sum = 0;
 
       for (std::size_t contraction_index = 0;
            contraction_index < contraction_size; ++contraction_index) {
@@ -159,8 +164,8 @@ class Operator<Matmul, Device::Type::kCpu> : public Matmul,
           other_element_offset += contraction_index * other_strides_[0];
         }
 
-        sum += Cast<float>(input_data[input_element_offset]) *
-               Cast<float>(other_data[other_element_offset]);
+        sum += Cast<ComputeType>(input_data[input_element_offset]) *
+               Cast<ComputeType>(other_data[other_element_offset]);
       }
 
       out_data[OutputOffset(coordinates, out_strides_, out_shape_.size())] =

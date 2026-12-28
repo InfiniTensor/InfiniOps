@@ -1,10 +1,12 @@
 #ifndef INFINI_OPS_CPU_LINEAR_LINEAR_H_
 #define INFINI_OPS_CPU_LINEAR_LINEAR_H_
 
+#include <type_traits>
 #include <utility>
 
 #include "base/linear.h"
 #include "common/generic_utils.h"
+#include "data_type.h"
 #include "native/cpu/caster_.h"
 
 namespace infini::ops {
@@ -32,6 +34,10 @@ class Operator<Linear, Device::Type::kCpu> : public Linear,
   template <typename T>
   void Compute(const Tensor input, const Tensor weight,
                std::optional<Tensor> bias, Tensor out) const {
+    using ComputeType = std::conditional_t<IsBFloat16<Device::Type::kCpu, T> ||
+                                               IsFP16<Device::Type::kCpu, T>,
+                                           float, T>;
+
     const auto* input_ptr = static_cast<const T*>(input.data());
     const auto* weight_ptr = static_cast<const T*>(weight.data());
     auto* out_ptr = static_cast<T*>(out.data());
@@ -55,7 +61,7 @@ class Operator<Linear, Device::Type::kCpu> : public Linear,
 
       for (Tensor::Size output_feature = 0; output_feature < out_features;
            ++output_feature) {
-        float sum = 0.0f;
+        ComputeType sum = 0;
 
         for (Tensor::Size input_feature = 0; input_feature < in_features;
              ++input_feature) {
@@ -63,11 +69,12 @@ class Operator<Linear, Device::Type::kCpu> : public Linear,
               input_ptr[input_base + input_feature * input.stride(-1)];
           auto weight_value = weight_ptr[output_feature * weight.stride(0) +
                                          input_feature * weight.stride(1)];
-          sum += Cast<float>(input_value) * Cast<float>(weight_value);
+          sum +=
+              Cast<ComputeType>(input_value) * Cast<ComputeType>(weight_value);
         }
 
         if (bias_ptr) {
-          sum += Cast<float>(bias_ptr[output_feature * bias->stride(0)]);
+          sum += Cast<ComputeType>(bias_ptr[output_feature * bias->stride(0)]);
         }
 
         out_ptr[output_base + output_feature * out.stride(-1)] = Cast<T>(sum);

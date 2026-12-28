@@ -107,6 +107,21 @@ def test_linear_strided_layouts(
     )
 
 
+def test_native_cpu_linear_float64(device, implementation_index):
+    if device != "cpu" or implementation_index != 0:
+        pytest.skip("requires native CPU linear")
+
+    x = torch.ones((1, 2), dtype=torch.float64, device=device)
+    weight = x.new_tensor([[2**24, 1], [1, -1]])
+    bias = x.new_tensor([-(2**24), 1.0 + 2.0**-30])
+    out = torch.empty_like(x)
+
+    infini.ops.linear(x, weight, bias, out, implementation_index=implementation_index)
+
+    expected = torch.nn.functional.linear(x, weight, bias)
+    torch.testing.assert_close(out, expected, rtol=0, atol=0)
+
+
 def _linear(input, weight, bias, out):
     infini.ops.linear(input, weight, bias, out, stream=get_stream(input.device))
 

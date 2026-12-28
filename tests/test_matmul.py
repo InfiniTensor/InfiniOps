@@ -59,6 +59,24 @@ def test_matmul(
     )
 
 
+def test_native_cpu_matmul_float64(device, implementation_index):
+    if device != "cpu" or implementation_index != 0:
+        pytest.skip("requires native CPU matmul")
+
+    # The rows test cancellation in the sum and loss of input precision.
+    a = torch.tensor(
+        [[2**24, 1.0 + 2.0**-30], [1, 0], [-(2**24), 0]],
+        dtype=torch.float64,
+        device=device,
+    ).T
+    b = a.new_ones(3)
+    out = a.new_empty(2)
+
+    infini.ops.matmul(a, b, out, implementation_index=implementation_index)
+
+    torch.testing.assert_close(out, torch.matmul(a, b), rtol=0, atol=0)
+
+
 def _matmul(a, b, c):
     infini.ops.matmul(a, b, c, stream=get_stream(a.device))
 

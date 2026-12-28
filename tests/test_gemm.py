@@ -128,6 +128,20 @@ def test_gemm(
     )
 
 
+def test_native_cpu_gemm_float64(device, implementation_index):
+    if device != "cpu" or implementation_index != 0:
+        pytest.skip("requires native CPU gemm")
+
+    # Both factors fit in float32, but their product does not.
+    a = torch.tensor([[2.0**80, 1.0 + 2.0**-30]], dtype=torch.float64, device=device)
+    b = a.new_tensor([[2.0**80, 0], [0, 1]])
+    out = torch.full_like(a, float("nan"))
+
+    _gemm(a, b, None, 0.5, 0.0, False, False, out, implementation_index)
+
+    torch.testing.assert_close(out, 0.5 * (a @ b), rtol=0, atol=0)
+
+
 def _gemm(a, b, c, alpha, beta, trans_a, trans_b, y, implementation_index=0):
     infini.ops.gemm(
         a,
