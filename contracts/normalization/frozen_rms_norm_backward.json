@@ -1,0 +1,11 @@
+{
+  "id": "infini.frozen_rms_norm_backward",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["dy", "x", "w", "r", {"write": "dx"}],
+  "attributes": [],
+  "rule": {"file": "frozen_rms_v1", "function": "frozen_rms_norm_backward"},
+  "dtypes": ["bfloat16", "float32"],
+  "semantics": "Input gradient for standard RMSNorm with frozen scale. Compute p=float(bf16(float(dy)*float(w))). In FP32 compute dr=sum(p*x) per row and q=((dr*(-0.5))*((r*r)*r))*(1.0f/float(C)). Write dx=bf16(p*r+(x*2)*q). Preserve the selected Sum order and the indicated rounding after each operation.",
+  "limits": "BF16 dy, x and dx [T,C] with positive T and C, frozen BF16 w [C], saved FP32 inverse RMS r [T]. Disjoint output. No weight gradient."
+}

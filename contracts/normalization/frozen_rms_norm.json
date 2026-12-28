@@ -1,0 +1,11 @@
+{
+  "id": "infini.frozen_rms_norm",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["x", "w", {"write": "y"}, {"write": "r"}],
+  "attributes": [{"name": "eps", "type": "float", "default": 1e-06}],
+  "rule": {"file": "frozen_rms_v1", "function": "frozen_rms_norm"},
+  "dtypes": ["bfloat16", "float32"],
+  "semantics": "Standard RMSNorm with frozen scale. In FP32 compute r=1/sqrt(sum(x*x)*(1.0f/float(C))+eps) per row. Write y=bf16(float(bf16(x*r))*float(w)). Preserve the selected Sum order and both roundings.",
+  "limits": "BF16 x and y [T,C] with positive T and C, frozen BF16 w [C], saved FP32 inverse RMS r [T], finite positive FP32 eps. Disjoint outputs."
+}
