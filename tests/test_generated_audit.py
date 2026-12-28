@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 from aten_marlin_pack.generate import generate
 from aten_pack.qualify import checksum
-from check_generated_packages import audit, compare, interface_fingerprint, main
+from check_generated_packages import audit, compare, interface_fingerprint, main, relation_coverage
 from aten_pack import metadata
 from aten_pack.samples import merge
 from generate_suites import check_tensor, emit_tensor_cases
@@ -47,6 +47,24 @@ class RelativeTolerance(unittest.TestCase):
 
 
 class SemanticMetadata(unittest.TestCase):
+    def test_coverage_separates_layouts_values_and_attribute_variants(self):
+        spec = dict(signature=[{"read": "input_self"}, {"write": "out0"}],
+                    functional={"required": ["param_k"], "empty_outputs": ["out0"], "uses_rng": False},
+                    attributes=[{"name": "param_k", "type": "int64_t"}], dtypes=["float32"])
+        plan = metadata.Rules(spec, "aten::example(Tensor self, int k) -> Tensor")
+        plan.shape("out0", "a.out0.ndim() == 1")
+        def sample(n, k, value, **extra):
+            return dict(attributes={"param_k": k}, input_self=dict(shape=[n], values=[value] * n),
+                        out0=dict(shape=[k]), **extra)
+        suite = dict(cases=[sample(2, 1, 1), sample(2, 1, 2), sample(2, 0, 1),
+                            sample(3, 4, 0, expect_reject="contract")])
+        result = relation_coverage(plan, spec, suite)
+        self.assertEqual(result["positive_input_layouts"], 1)
+        self.assertEqual(result["positive_attributes"], 2)
+        self.assertEqual(result["required"], ["param_k"])
+        self.assertEqual(result["outputs"]["out0"], dict(shape_relation=True, dtype_relation=False,
+                         permits_empty=True, empty_fixture=True, list_lengths=[]))
+
     def test_index_reduction_guards_and_negatives(self):
         schema = "aten::argmin(Tensor self, int? dim=None, bool keepdim=False) -> Tensor"
         spec = dict(signature=[{"read": "input_self"}, {"write": "out0"}],

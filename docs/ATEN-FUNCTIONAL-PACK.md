@@ -31,7 +31,7 @@ cmake -S . -B build/sdk \
 
 ```sh
 python tools/aten_pack/qualify.py build/trial build/run.log build/result.json \
-  --device nvidia --torch "$FULL_TORCH_VERSION" --sha256 "$TESTED_LIBRARY_SHA256"
+  --screen --device nvidia --torch "$FULL_TORCH_VERSION" --sha256 "$TESTED_LIBRARY_SHA256"
 python tools/aten_pack/generate.py build/selected \
   build/samples/observed.json build/samples/authored.json \
   --dispatch build/profile.json --evidence build/result.json
@@ -51,7 +51,11 @@ from fingerprint_sdk import verify_loaded
 verify_loaded(sdk_library, runner_plugin, device_name, torch.__version__)
 ```
 
-该调用读取当前进程映射的设备号、文件编号和路径，核对两个实际加载的文件，输出 `INFINIOPS_VERIFIED` 行。测试主机和采集的完整日志属于可信输入。单独的 C++ 开发运行、未核对映射的日志及旧版日志均不能作为发布凭据。多个测试客户端分担同一包时，通过可重复的 `--additional-log` 分别传入完整日志。所有客户端必须使用同一库，每个日志独立核对运行清单、计时和汇总。归档时保存原包、SDK、客户端和未删减日志。
+该调用读取当前进程映射的设备号、文件编号和路径，核对实际加载的 InfiniOps、客户端和 InfiniRT。InfiniRT 的可执行映射必须唯一，文件摘要必须匹配构建时绑定的 runtime。验证成功才输出 `INFINIOPS_VERIFIED` 行。测试主机和采集的完整日志属于可信输入。单独的 C++ 开发运行、未核对映射的日志及旧版日志均不能作为发布凭据。多个测试客户端分担同一包时，通过可重复的 `--additional-log` 分别传入完整日志。所有客户端必须使用同一库，每个日志独立核对运行清单、计时和汇总。归档时保存原包、SDK、客户端和未删减日志。
+
+资格工具扫描每份完整进程日志，包括第一份清单前与汇总后的告警。合并采集标准输出与标准错误，保留每份进程日志的边界。可以将设备事件写成 `{"record":"warning","symbol":"aten::example","code":"cpu_fallback"}`。确认发生 CPU 回退、缺失自动微分内核或后端降精度后，撤销受影响项。无法确定相关调用时终止核验。
+
+命令行在输出 JSON 同级的 `logs` 目录按摘要保留可重放的完整日志，跨包共享同一份记录。可以通过 `--archive DIR` 选择独立目录。Python 接口 `evaluate(..., archive=directory)` 使用同样的机制，省略 archive 时在返回对象内保存完整文本。日志和 JSON 都应放在源码包外。归档迁移后可在 `transcripts` 中更新日志目录位置，工具仍会核验每份日志的内容摘要。筛选器和晋级工具会从原始日志重新计算所有入口、用例、状态、时延、汇总与身份，再与完整报告比较。单独提供汇总、修改计时或丢失反例都不能晋级。
 
 ### 独立正例与精度校验
 
@@ -84,6 +88,12 @@ verify_loaded(sdk_library, runner_plugin, device_name, torch.__version__)
 
 公开的存储类型集合不能单独证明某种参数组合可用。审计报告的 `static_relations` 表示生成器提供了额外的参数或结果关系检查，其中仍可能有执行期约束。`deferred_relations` 表示生成器只确定了通用存储、布局和别名规则。依赖输入值、上游类型提升或无法静态推断的形状仍交给目标实现处理。函数式物化路径会先检查所有返回值的类型、设备和尺寸，再复制到调用者的输出。两类结果都需要目标 SDK 的真实执行证据。
 
+生成声明的 `functional` 字段保留必填属性、实虚对表示、可空输出槽和默认生成器副作用。返回值按 `output_aliasing` 声明物化。缺少上游必填属性时，测试生成失败，C++ 接口也不提供空属性默认值。对于仅支持实数表示的 STFT，省略返回模式时选择实数对。显式传入不支持的模式应在提交前拒绝。
+
+结果长度依赖输入值时，调用者提供期望形状。预检约束可确定的维度、索引类型和长度上界，执行后再检查精确长度。关闭去重辅助结果时，已验证的空槽不读取后端未定义的占位结果。启用辅助结果时仍核验实际返回值。随机调用的非法样本数、标量分布参数或错误输出元数据应在消耗随机状态前拒绝。张量中概率、标准差等值的合法性由目标实现判定。
+
+审计输出 `relation_coverage` 按结果槽区分形状关系、类型关系、可空声明、空结果正例和列表长度，并分别统计正例的输入布局与属性变化。该统计不等于形状公式完备性或设备支持率。对原生独立规则保留空统计。需要独立主机对照时，在启用测试的构建中增加 `-DINFINIOPS_TEST_TORCH_METADATA=ON`。构建用主机 PyTorch 计算参考形状，CTest 中的 `torch_metadata_reference` 将其与 C++ 元数据函数比较。更换主机 Torch 后应重新生成参考源文件。
+
 可在不导入 PyTorch 的情况下，从旧版函数式生成包重建**待测包**。源目录保留不变，生成的目录必须是新目录。旧资格不会随新包转移。其他工具如需更新 SDK 绑定，应在编译前完成。
 
 ```sh
@@ -96,6 +106,19 @@ python3 tools/check_generated_packages.py build/other-trial --compare build/curr
 多份捕获文件按规范化上游签名合并。相同输入和参考结果去重，参考结果冲突时生成失败。额外的可回放输入在已选接口与类型范围内加入必测用例，包内 `captures.json` 记录来源摘要和选取情况。输入文件交换顺序不影响选取结果。
 
 对同一 SDK 的所有包在单次调用中传入。跨版本检查可重复指定 `--compare`，以先前的各端报告为参照。针对共同契约键，忽略安装头位置，允许可具体化的标量 SymInt 与 int 声明差异。公开参数顺序、语义、属性默认值和规则版本等不一致均会使检查失败。设备能力和存储类型差异单列。仅在一端出现的契约计入可用范围差异。此检查不替代跨设备数值验证。
+
+### 数值性质和随机状态
+
+在与测试 SDK 一致的运行环境中执行以下补充检查。可将设备改为对应的本地可见设备名，并传入本次构建实际选中的函数式包。
+
+```sh
+python3 -B tools/aten_pack/properties.py --device cuda:0 \
+  --packages build/functional build/additional --output build/properties.json
+```
+
+检查按清单中的精确重载选择。矩阵分解使用重构残差和正交性等判据，随机算子检查重放、分布和拒绝时状态保持。报告中的 `missing_from_packages` 只表示这些性质检查没有匹配到相应重载。该工具直接调用 ATen。已编译的公开入口和指定实现还需单独跑完整测试。检查随机副作用时，可以在相同初始状态下分别执行正例序列和插入拒绝用例的同一序列，核对前后生成器状态与拒绝用例的输出哨兵。
+
+计时回归应将构建、正确性验收和性能对照分开。固定同一张空闲卡、线程配置、显式流、预热和类型探针开关。先运行候选、基线、基线、候选，再运行相反顺序。只比较两版中用例摘要、入口和指定实现一致的有效调用，分别记录新增、未取得资格和缺失的调用。对超线样本单独复测所属契约的全部用例，保留两种顺序的原始记录。
 
 ## 批量执行与计时
 
@@ -131,13 +154,13 @@ python3 -B tools/aten_pack/generate.py build/extra-trial \
   --supplement build/base/manifest.json
 ```
 
-按照前文的方式用 `qualify.py` 核验扩展包。用同一份生成输入把 `--trial` 替换为 `--evidence build/extra-evidence.json`，输出至新目录。基础包用 `--mode both`，扩展包用 `--mode forward`。执行下面的命令组合已完成筛选的两个包。
+按照前文的方式用 `qualify.py` 核验扩展包。用同一份生成输入把 `--trial` 替换为 `--evidence build/extra-evidence.json`，输出至新目录。基础包用 `--mode both`，扩展包用 `--mode forward`。两个筛选结果均为新的试验包，保留筛选来源，撤销旧库资格。执行下面的命令组合两个候选。
 
 ```sh
-PYTHONPATH=tools python3 -B -m aten_pack.compose build/base build/extra build/combined
+PYTHONPATH=tools python3 -B -m aten_pack.compose build/base build/extra build/combined --trial
 ```
 
-将组合目录作为单一外部包重新编译。组合工具核对目标、支持头及契约冲突。`compose --trial` 允许组合未核验的输入并在清单记录试验状态。任何组合均需对新库独立重测，不能沿用输入包的库哈希。直接 ATen 与重算 VJP 分别计数。不要按 dtype、设备数、原位或 out 重载累加。
+将组合目录作为单一外部包重新编译。组合工具核对目标、支持头及契约冲突。`compose --trial` 允许组合未核验的输入。省略此选项时，两个输入须已通过严格晋级且当前内容与认证记录相符。组合结果始终处于试验状态。任何组合均需对新库独立重测，不能沿用输入包的库哈希。直接 ATen 与重算 VJP 分别计数。不要按 dtype、设备数、原位或 out 重载累加。
 
 ## 直写输出
 
@@ -171,10 +194,10 @@ PYTHONPATH=tools python3 -m aten_pack.compose build/combined build/grad-trial bu
 
 ```sh
 python3 -B tools/aten_pack/qualify.py build/full-trial build/screen.log build/screen.json \
-  --device "$DEVICE" --torch "$FULL_TORCH_VERSION" --sha256 "$TRIAL_LIBRARY_SHA256"
+  --screen --device "$DEVICE" --torch "$FULL_TORCH_VERSION" --sha256 "$TRIAL_LIBRARY_SHA256"
 ```
 
-本轮只筛选候选。若返回非零，先确认本次生成了新证据，核对日志是否完整、是否发生设备或加载异常。只有基础契约全部通过、问题仅限可选精度时，才执行下面的命令。保留其他提供方的所有失败记录并单独处理。若无精度缺口，可直接对原组合试验包做联合核验。
+`--screen` 只输出筛选证据，始终禁止直接晋级。除完整成功记录外，它还接受与完整选择和逐条记录匹配的 `FAILED` 或 `INCOMPLETE` 终止行。截断日志、缺失计时、运行时身份错误和未确认的告警仍会中断检查。通过 `screen_findings` 区分资格预检拒绝和调用失败。若返回非零，先确认本次生成了新证据，核对日志是否完整、是否发生设备或加载异常。只有基础契约全部通过、问题仅限可选精度时，才执行下面的命令。保留其他提供方的所有失败记录并单独处理。若无精度缺口，可直接对原组合试验包做联合核验。
 
 ```sh
 python3 -B tools/aten_pack/narrow.py build/full-trial build/screen.json build/reduced-trial
@@ -191,7 +214,7 @@ python3 -B tools/aten_pack/qualify.py build/reduced-trial build/joint.log build/
 
 默认和 `--joint` 模式都要求完整的多提供方运行，包括选择清单、逐条记录和汇总。先检查全局的设备、库摘要、用例身份、调用路径、计时和计数，再核验本包的指定实现与公开默认入口。其他实现通过不能替代本包的指定实现。默认入口在选中提供方前预期拒绝非法输入时，允许提供方为空。任何失败调用、缺失汇总或未支持的必测样本都阻止联合核验通过。
 
-发布前必须独立核对进程实际加载的库、SDK 与构建产物，审查设备告警及剩余缺口，并通过各包自身的资格检查。`development_pass` 仅表明开发运行完成。联合检查成功且 `failed` 和 `failed_precision` 均为空后，才可对本包调用 `aten_pack.qualify.certify` 写入最终实测摘要。此操作原地更新清单，归档时另存核验前的试验包和对应日志。任何生成源码、契约、测试、SDK 或目标库变化均需重新核验。
+发布前必须独立核对进程实际加载的库、SDK 与构建产物，审查设备告警及剩余缺口，并通过各包自身的资格检查。`development_pass` 仅表明开发运行完成。联合检查成功且 `failed` 和 `failed_precision` 均为空后，才可对本包调用 `aten_pack.qualify.certify` 写入最终实测摘要，或在最后一次严格核验时传入 `--certify` 原地晋级。此操作原地更新清单，归档时另存核验前的试验包和对应日志。任何生成源码、契约、测试、SDK 或目标库变化均需重新核验。
 
 ## 单独选择纯主机包的编译器
 

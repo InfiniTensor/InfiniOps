@@ -30,8 +30,10 @@ python3 tools/aten_state_pack/select_profiles.py trial trial.log restricted \
   --sha256 "$TRIAL_LIBRARY_SHA256"
 ```
 
-Use a trusted log from the matching library. The optional CANONICAL banner
-can supply the SDK and library hash. The restricted package is another trial.
+Use a complete log from the verified host with both timing paths and the
+final summary or keep-going failure counts. State screening uses the common
+ATen identity, stream and warning checks. The optional CANONICAL banner can
+supply the SDK and library hash. The restricted package is another trial.
 Its provider checks the dtype tuple at selection time and again before
 execution. Its generated contract lists the union of storage types in the
 admitted profiles. Each fully excluded storage type has a mandatory

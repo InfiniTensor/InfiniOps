@@ -29,6 +29,38 @@ class PackageChecks(unittest.TestCase):
                 compose(first, second, out)
             self.assertFalse(out.exists())
 
+    def test_composition_rechecks_inputs_and_clears_release_state(self):
+        from aten_pack.qualify import certify
+        from qualification_fixture import runner_report
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("lhs", "rhs"):
+                package = root / name
+                data = dict(device="cpu", torch="test", trial=True, vjp=[], unavailable={},
+                            generated={name: f"aten::{name}(Tensor self) -> Tensor"})
+                suite = dict(contract=f"infini.{name}@1:Tensor.out",
+                             cases=[dict(name="dense"), dict(name="overlap", expect_reject="contract")])
+                for relative in ("boxed.h", "vjp.h", "include/aten_pack/dense.h", "provider-package.cmake",
+                                 f"contracts/functional/{name}.json", f"include/aten_pack/{name}.h",
+                                 f"suites/functional/{name}.json", "providers/shard.cc"):
+                    path = package / relative
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(json.dumps(suite) if relative.startswith("suites/") else "")
+                (package / "manifest.json").write_text(json.dumps(data))
+                (package / "out_routes.json").write_text("{}")
+                certify(package, runner_report(package, "a"*64))
+            merged = root / "combined"
+            compose(root / "lhs", root / "rhs", merged)
+            manifest = json.loads((merged / "manifest.json").read_text())
+            self.assertTrue(manifest["trial"])
+            self.assertEqual(set(manifest["generated"]), {"lhs", "rhs"})
+            self.assertFalse(any(k.startswith("tested_") for k in manifest))
+            (root / "lhs/providers/shard.cc").write_text("changed")
+            with self.assertRaisesRegex(ValueError, "unchanged qualified"):
+                compose(root / "lhs", root / "rhs", root / "invalid")
+            self.assertFalse((root / "invalid").exists())
+
 
 @unittest.skipUnless(importlib.util.find_spec("torch"), "needs the optional torch SDK")
 class TorchCases(unittest.TestCase):

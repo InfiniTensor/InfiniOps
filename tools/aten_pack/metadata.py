@@ -56,6 +56,7 @@ class Rules:
         self.types = set()
         self.invalid_axis = False
         self.invalid_k = False
+        self.invalid_attrs = {}
         self.count = False
         self.vjp = False
         self.fields = spec["signature"]
@@ -75,8 +76,20 @@ class Rules:
             self.require("functional_metadata::floating(a.grad_output)", "floating cotangent")
             for key in self.outputs:
                 self.require(f"functional_metadata::floating(a.{key})", "floating derivative")
-        elif "real/imaginary pairs" not in spec["limits"]:
-            self.forward(schema.split("(", 1)[0].split(".", 1)[0].removeprefix("aten::"))
+        else:
+            roles = spec.get("functional", {})
+            if not (roles.get("complex_inputs") or roles.get("complex_outputs")):
+                self.forward(schema.split("(", 1)[0].split(".", 1)[0].removeprefix("aten::"))
+        self.headers = set()
+        self.extra_types = set()
+        if set(self.outputs) != self.shapes:
+            if __package__:
+                from .metadata_families import complete
+            else:
+                from metadata_families import complete
+            initial = self.types.copy()
+            complete(self, schema.split("(", 1)[0].removeprefix("aten::"), spec.get("functional", {}))
+            self.extra_types = self.types - initial
 
     def require(self, condition, reason):
         self.checks.append(f'if (!({condition})) return Support::No("expected {reason}");')
@@ -282,6 +295,8 @@ class Rules:
         if any("functional_metadata::" + f in c for c in self.checks
                for f in ("spatial(", "linear(", "stack(", "square_matrix(", "batch_prefix(")):
             includes += "#include <infini/ops/rules/functional_shapes.h>\n"
+        for header in sorted(self.headers):
+            includes += f"#include <infini/ops/rules/functional_{header}.h>\n"
         return source.replace("#pragma once\n", "#pragma once\n" + includes).replace(
             anchor, "  " + "\n  ".join(self.checks) + "\n" + anchor)
 
@@ -310,14 +325,14 @@ class Rules:
         if self.vjp:
             bad = reject("gradient_count")
             bad["out0"].append(copy.deepcopy(bad["out0"][0]))
-        for key in sorted(self.types or {"out0"}):
+        for key in sorted((self.types - self.extra_types) or {"out0"}):
             if not _items(base[key]):
                 continue
             old = _items(base[key])[0]["dtype"]
             # Prefer a role violation *inside* the contract-wide domain. If
             # semantics are deferred, exercise the public domain itself.
             candidates = ("float32", "int64", "int32", "int16", "int8", "uint8", "bool")
-            other = next((dt for dt in candidates if key in self.types and dt != old and
+            other = next((dt for dt in candidates if key in self.types - self.extra_types and dt != old and
                           dt in spec["dtypes"]), None)
             if other is None:
                 other = next((dt for dt in candidates if dt not in spec["dtypes"]), None)
@@ -329,12 +344,59 @@ class Rules:
             t["dtype"] = other
             t.pop("rtol", None)
             t.pop("atol", None)
+        for key in sorted(self.extra_types):
+            if not _items(base[key]):
+                continue
+            old = _items(base[key])[0]["dtype"]
+            other = next((dt for dt in spec["dtypes"] if dt != old), None)
+            if other is not None:
+                tensor = _items(reject(key + "_role")[key])[0]
+                tensor["dtype"] = other
+                tensor.pop("rtol", None)
+                tensor.pop("atol", None)
+        for key, value in self.invalid_attrs.items():
+            reject(key)["attributes"][key] = value
         if self.invalid_axis:
             bad = reject("axis")
             rank = max(1, len(bad["input_self"]["shape"]))
             bad["attributes"]["param_dim"] = [rank] if "vector" in self.attrs["param_dim"] else rank
         if self.invalid_k:
             reject("k")["attributes"]["param_k"] = -1
+
+
+def _refresh_header(plan, source):
+    """Remove only guards and includes emitted by this plan.
+
+    The old metadata checks are a subset of the expanded relations. A
+    user-defined check immediately before the metadata block remains intact.
+    """
+    anchor = "  Footprints f;"
+    if source.count(anchor) != 1:
+        raise ValueError("missing generated footprint")
+    prefix, suffix = source.split(anchor)
+    lines = prefix.splitlines(keepends=True)
+    guards = {"  " + check + "\n" for check in plan.checks}
+    while lines and lines[-1] in guards:
+        lines.pop()
+    includes = plan.header("#pragma once\n" + anchor).splitlines(keepends=True)
+    generated = {line for line in includes if line.startswith("#include ")}
+    return "".join(line for line in lines if line not in generated) + anchor + suffix
+
+
+def _refresh_negatives(plan, spec, suite):
+    """Refresh equivalent generated cases without discarding authored rejections."""
+    count = len(suite["cases"])
+    plan.negatives(spec, suite)
+    generated = suite["cases"][count:]
+    expected = {c["name"]: c for c in generated}
+    retained = []
+    for case in suite["cases"][:count]:
+        owned = expected.get(case["name"])
+        if owned is None:
+            retained.append(case)
+        elif case != owned:
+            raise ValueError("conflicting generated rejection: " + case["name"])
+    suite["cases"] = retained + generated
 
 
 def enhance(spec, suite, header, schema):
@@ -352,18 +414,30 @@ def enhance(spec, suite, header, schema):
         return header
     if family != "dense":
         return header
-    if spec["rule"]["version"] != 1:
-        raise ValueError("expected a first-generation dense rule")
+    if __package__:
+        from .semantics import upgrade
+    else:
+        from semantics import upgrade
+    if spec["rule"]["version"] not in (1, 2):
+        raise ValueError("unrecognized functional rule version")
+    if spec["rule"]["version"] == 1:
+        spec["limits"] += (" Validate declared metadata relations before dispatch."
+                           " Resolve remaining constraints at execution before result copy.")
+    header = upgrade(spec, schema, header, suite)
     plan = Rules(spec, schema)
-    plan.negatives(spec, suite)
+    if spec["rule"]["version"] == 2:
+        header = _refresh_header(plan, header)
+    _refresh_negatives(plan, spec, suite)
     spec["rule"]["version"] = 2
-    spec["limits"] += (" Validate declared metadata relations before dispatch."
-                       " Resolve remaining constraints at execution before result copy.")
     return plan.header(header)
 
 
 def regenerate(source, destination):
     """Produce a fresh trial. Never carry forward a previous qualification."""
+    if __package__:
+        from .semantics import refresh_auxiliaries
+    else:
+        from semantics import refresh_auxiliaries
     if destination.exists() or source.resolve() in destination.resolve().parents:
         raise ValueError("use a new destination outside the source package")
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -372,6 +446,7 @@ def regenerate(source, destination):
         shutil.copytree(source, root)
         manifest = json.loads((root / "manifest.json").read_text())
         added = 0
+        processed = 0
         for name, schema in manifest["generated"].items():
             if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or not isinstance(schema, str):
                 raise ValueError("expected a functional name and its schema")
@@ -386,15 +461,22 @@ def regenerate(source, destination):
             if relative.is_absolute() or ".." in relative.parts or relative.name != name + ".h":
                 raise ValueError("invalid functional rule path")
             header = root / "include" / relative
+            if (spec["rule"]["symbol"].split("::")[-2] == "mutation"
+                    and any(c["name"] == "reject_noncontiguous_self" for c in suite["cases"])):
+                continue
+            processed += 1
             header.write_text(enhance(spec, suite, header.read_text(), schema))
+            if not any(f.get("read") in {"cotangents", "grad_output"} for f in spec["signature"]):
+                refresh_auxiliaries(root, name, schema)
             for path, obj in ((spec_path, spec), (suite_path, suite)):
                 path.write_text(json.dumps(obj, allow_nan=False, sort_keys=True) + "\n")
             added += len(suite["cases"]) - before
-        if not added:
+        if not processed:
             raise ValueError("no generated functional suites to update")
         manifest.pop("tested_library", None)
         manifest.pop("tested_package", None)
         manifest.pop("tested_runs", None)
+        manifest.pop("tested_contents", None)
         manifest["trial"] = True
         (root / "manifest.json").write_text(json.dumps(manifest, sort_keys=True) + "\n")
         root.rename(destination)

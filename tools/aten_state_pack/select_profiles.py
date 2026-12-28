@@ -8,10 +8,10 @@ import sys
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from aten_pack.qualify import certify, checksum
+from aten_pack.qualify import certify, checksum, evaluate
+from aten_pack.diagnostics import diagnostic, warnings
 from aten_state_pack.generate import catalogue, dispatch_key, generate, profile, write_json
 from aten_state_pack.probe_storage import mismatches
-from runner_codegen import canonical_case_hash
 
 
 def narrow(source, log, dest, *, sha256=None, storage=None):
@@ -40,7 +40,7 @@ def narrow(source, log, dest, *, sha256=None, storage=None):
             case = suite["contract"] + "/" + sample["name"]
             if case in expected:
                 raise ValueError("duplicate fixture")
-            expected[case] = name, combo, reject, canonical_case_hash(suite["contract"], sample)
+            expected[case] = name, combo, reject
 
     text = log.read_text()
     signatures = re.findall(r"^CANONICAL (\S+) (\S+) ([a-f0-9]{64})$", text, re.M)
@@ -51,34 +51,23 @@ def narrow(source, log, dest, *, sha256=None, storage=None):
     if not re.fullmatch("[a-f0-9]{64}", sha256 or "") or not expected:
         raise ValueError("missing target identity or empty package")
 
-    run, seen = False, set()
+    for issue, _ in warnings(diagnostic(line) for line in text.splitlines()):
+        raise ValueError(issue + " requires review")
+    # Enforce the same build, stream and transcript requirements as ordinary
+    # ATen candidates. Only profile selection may interpret an invocation failure.
+    evaluate(source, text.splitlines(), device, sha256, sdk, screen=True)
+    seen = set()
     for line in text.splitlines():
-        if re.search(r"fall(?:s|ing)?[ -]?back.*?\bCPU\b|\bCPU\b.*?fallback", line, re.I):
-            raise ValueError("CPU fallback requires review")
-        if run and "Casting input of dtype" in line:
-            raise ValueError("backend dtype narrowing requires review")
-        if not line.lstrip().startswith('{"'):
+        if not line.lstrip().startswith('{'):
             continue
         r = json.loads(line)
-        if r.get("record") == "run_manifest":
-            if run or (device != "cpu" and not r.get("explicit_stream")):
-                raise ValueError("invalid stream or multiple runs")
-            run = True
         case = r.get("case")
         if case not in expected:
             continue
-        name, combo, reject, digest = expected[case]
-        entry = r.get("entry")
-        if (not run or r.get("case_hash") != digest or r.get("device") != device or
-                r.get("build_expected_sdk", {}).get("sha256") != sha256 or
-                entry not in ("provider", "functional_default") or (case, entry) in seen or
-                (entry == "provider" and r.get("provider") != "aten." + case.split("/")[0])):
-            raise ValueError("inconsistent state evidence")
-        if entry == "functional_default":
-            if r.get("provider") not in ("policy_default", ""):
-                raise ValueError("substituted functional provider")
-            if r.get("status") == "pass" and r.get("provider") != "policy_default":
-                raise ValueError("missing functional default record")
+        name, combo, reject = expected[case]
+        entry = r["entry"]
+        if entry == "provider" and r["provider"] != "aten." + case.split("/")[0]:
+            continue
         seen.add((case, entry))
         if reject:
             if r.get("status") != "expected_rejection":

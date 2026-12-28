@@ -110,6 +110,30 @@ class GeneratedATen(unittest.TestCase):
         self.assertNotIn("gelu_backward_grad_input::call(", text)
         self.assertIn("!attrs.tanh_approximation", text)
 
+    def _capability_report(self, request, decide):
+        import probe_aten_types as probe
+
+        results = []
+        for item in request["items"]:
+            checks = []
+            for trial in probe.trials(item):
+                check = probe._observation(*trial)
+                ok = decide(item, check)
+                checks.append(dict(check, code="pass" if ok else "sdk_error",
+                                   reason="" if ok else "unavailable"))
+            results.append(dict(id=probe.digest(item), checks=checks,
+                                reason=next((c["reason"] for c in checks if c["reason"]), "")))
+        release = self.ctx.sdk / "version.py"
+        release.write_text('__version__ = "2.11.0+test"\n')
+        lib = self.ctx.sdk / "libtorch_cpu.so"
+        lib.write_bytes(b"test library")
+        identity = dict(architecture="test-chip", build="f"*64, sdk=str(self.ctx.sdk.resolve()),
+                        files={str(p.resolve()): probe._sha256(p) for p in (release, lib)})
+        report = dict(device=request["device"], torch="2.11.0+test", plan=probe.digest(request),
+                      results=results, identity=identity)
+        report["receipt"] = probe._stamp(report)
+        return report
+
     def test_optional_dtype_profiles_are_atomic_and_scoped(self):
         import probe_aten_types as probe
 
@@ -120,30 +144,116 @@ class GeneratedATen(unittest.TestCase):
         self.assertNotIn("typed_exceptions", ctx.metadata)
         ctx.run()
         request = probe.plan(ROOT, ctx.device)
-        results = [dict(id=probe.digest(t), reason="" if t["types"][-1] in ("uint16", "float64")
-                        else "unavailable") for t in request["items"]]
-        for item, result in zip(request["items"], results):
-            if item["key"] == "conversion/cast" and "empty" in item["case"]["name"]:
-                result["reason"] = "insufficient evidence"
-        report = dict(device=ctx.device, torch="2.11.0+test", plan=probe.digest(request), results=results)
-        release = ctx.sdk / "version.py"
-        release.write_text('__version__ = "2.11.0+test"\n')
+        # Empty failure blocks only the no-write domain. A single failed
+        # nonempty variant invalidates its entire layout class.
+        def eligible(item, check):
+            if item["types"][-1] == "uint16":
+                return check["name"] != "padded_batch"
+            return item["types"][-1] == "float64" and check["domain"] != "empty"
+        report = self._capability_report(request, eligible)
         path = ctx.root / "probe.json"
         path.write_text(json.dumps(report))
         adapter.load_capabilities(ctx, path)
         code = ctx.run()
-        self.assertIn(release, ctx.watched)
-        self.assertIn("!(args.input.dtype() == DataType::kFloat32 && args.out.dtype() == DataType::kUInt16)", code)
-        self.assertEqual(ctx.metadata["typed_exceptions"]["conversion/cast"], [("float32", "uint16")])
-        self.assertNotIn("!(args.out.dtype() == DataType::kUInt32)", code)
+        self.assertIn(ctx.sdk / "version.py", ctx.watched)
+        self.assertIn((ctx.sdk / "libtorch_cpu.so").resolve(), ctx.watched)
+        self.assertIn("args.out.numel() != 0 && (args.input.IsContiguous() && args.out.IsContiguous())", code)
+        self.assertCountEqual(ctx.metadata["typed_exceptions"]["conversion/cast"],
+                              [("float32", "float64"), ("float32", "uint16")])
+        self.assertEqual(ctx.metadata["tested_domains"]["conversion/cast"],
+                         {"float32|float64": ["dense", "strided"], "float32|uint16": ["dense"]})
+        self.assertNotIn("!(args.out.dtype() == DataType::kUInt32 &&", code)
         ctx.limits.write_text(json.dumps([dict(device="ascend", contract="conversion/cast",
                                               exclude=["uint16"], reason="narrowed")]))
-        self.assertNotIn("!(args.input.dtype() == DataType::kFloat32 && args.out.dtype() == DataType::kUInt16)",
+        self.assertNotIn("!(args.input.dtype() == DataType::kFloat32 && args.out.dtype() == DataType::kUInt16",
                          ctx.run())
+        # Verify the receipt and the files independently. A new library with
+        # the same version string is not the probed SDK.
+        ctx.sdk.joinpath("libtorch_cpu.so").write_bytes(b"rebuilt")
+        with self.assertRaisesRegex(ValueError, "changed ATen capability dependency"):
+            adapter.load_capabilities(ctx, path)
+        results = report["results"]
+        with self.assertRaisesRegex(ValueError, "receipt"):
+            probe.accepted(request, dict(report, identity=dict(report["identity"], architecture="other")),
+                           report["torch"])
         for change in (dict(device="metax"), dict(torch="2.11.0+other"), dict(plan="0"*64),
-                       dict(results=results[:-1]), dict(results=results[::-1])):
+                       dict(results=results[:-1]), dict(results=results[::-1]),
+                       dict(results=[dict(results[0], checks=results[0]["checks"][:-1]), *results[1:]])):
+            changed = dict(report, **change)
+            changed["receipt"] = probe._stamp(changed)
             with self.assertRaises(ValueError):
-                probe.accepted(request, dict(report, **change), report["torch"])
+                probe.accepted(request, changed, report["torch"])
+
+    def test_empty_samples_cannot_qualify_nonempty_storage(self):
+        import probe_aten_types as probe
+
+        request = probe.plan(ROOT, "ascend")
+        report = self._capability_report(request, lambda item, check: check["domain"] == "empty")
+        self.assertFalse(probe.accepted(request, report, report["torch"]))
+        report = self._capability_report(request, lambda item, check: True)
+        domains = {}
+        probe.accepted(request, report, report["torch"], domains=domains)
+        self.assertEqual(domains["conversion/cast"]["float32|float64"], ["dense", "empty", "strided"])
+
+    def test_profile_trials_exercise_independent_geometries(self):
+        import probe_aten_types as probe
+
+        for platform in ("nvidia", "cambricon", "metax", "hygon", "ascend"):
+            for item in probe.plan(ROOT, platform)["items"]:
+                if probe._domain(item) == "empty":
+                    continue
+                trials = list(probe.trials(item))
+                for layout in ("dense", "strided"):
+                    shapes = {tuple(tuple(form["case"][s]["shape"]) for s in item["slots"])
+                              for _, domain, form, precise in trials if domain == layout and not precise}
+                    self.assertGreaterEqual(len(shapes), 2, (platform, item["key"], layout))
+                if "float64" in item["types"]:
+                    self.assertEqual(len(trials), 2 * sum(precise for *_, precise in trials))
+
+    def test_scalar_arguments_use_the_declared_abi(self):
+        import probe_aten_types as probe
+
+        request = probe.plan(ROOT, "ascend")
+        fixture = next(t for t in request["items"] if t["key"] == "creation/fill")
+        self.assertIs(type(fixture["case"]["attributes"]["value"]), int)
+        self.assertIs(type(probe._attributes(fixture)["value"]), float)
+        self.assertEqual(probe._attributes(fixture)["value"], fixture["case"]["attributes"]["value"])
+
+    def test_storage_diagnostics(self):
+        import probe_aten_types as probe
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("optional host-side Torch control")
+        tensor = dict(shape=[2], strides=[2], expected=[1., 71., 2.])
+        raw = torch.nn.functional.pad(torch.tensor(tensor["expected"], dtype=torch.float64).view(torch.uint8),
+                                      (32, 32), value=165)
+        for byte, code in [(0, "prefix_canary"), (-1, "suffix_canary"), (40, "padding_modified"),
+                           (32, "numeric_mismatch")]:
+            actual = raw.clone()
+            actual[byte] ^= 1
+            with self.assertRaisesRegex(probe.Mismatch, code):
+                probe._compare(torch, "out", dict(tensor, atol=0), actual, raw, torch.float64, False)
+        actual = raw.clone()
+        raw[32] ^= 1
+        with self.assertRaisesRegex(probe.Mismatch, "matches_fp32_roundtrip"):
+            probe._compare(torch, "out", tensor, actual, raw, torch.float64, True)
+        with self.assertRaisesRegex(probe.Mismatch, "input_modified"):
+            probe._compare(torch, "input", {}, actual, raw, torch.float64, False)
+
+    def test_host_golden_keeps_independent_output_storage(self):
+        import probe_aten_types as probe
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("optional host-side Torch control")
+        case = next(item for item in probe.plan(ROOT, "ascend")["items"]
+                    if item["key"] == "movement/copy" and item["types"][0] == "float64")
+        for _, _, form, precise in probe.trials(case):
+            probe.execute(torch, torch.device("cpu"), form, precision=precise)
+        case["case"]["out"]["expected"][0] += 1
+        with self.assertRaisesRegex(probe.Mismatch, "numeric_mismatch"):
+            probe.execute(torch, torch.device("cpu"), case)
 
     def test_precision_restrictions(self):
         ctx = self._vendor_sdk("cambricon", 12)

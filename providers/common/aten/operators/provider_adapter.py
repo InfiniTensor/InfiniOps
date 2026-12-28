@@ -208,11 +208,28 @@ def load_capabilities(ctx, path):
         raise ValueError("missing or ambiguous ATen SDK version")
     request = probes.plan(ctx.contracts.parent, ctx.device, ctx.watch)
     report = json.loads(path.read_text())
-    ctx.metadata["capability_plan"] = probes.digest(request)
-    ctx.metadata["tested_profiles"] = probes.accepted(request, report, version[0])
+    domains = {}
+    profiles = probes.accepted(request, report, version[0], domains=domains)
+    probes.verify_sdk(report, ctx.sdk, ctx.watch)
+    ctx.metadata.update(capability_plan=probes.digest(request), capability_receipt=report["receipt"],
+                        capability_identity=report["identity"], tested_profiles=profiles, tested_domains=domains)
 
 
-def _typed_body(key, c, binding, targets, excluded, device, version, profiles=()):
+def _layout_guard(slots, output, allowed):
+    """No-write, contiguous and general strided domains qualify independently."""
+    domains = set(allowed)
+    if not (domains & {"dense", "strided"}) or domains - {"empty", "dense", "strided"}:
+        raise ValueError("invalid ATen storage domains")
+    conditions = []
+    if not {"dense", "strided"} <= domains:
+        contiguous = " && ".join(f"args.{s}.IsContiguous()" for s in slots)
+        conditions.append(f"({contiguous})" if "dense" in domains else f"!({contiguous})")
+    if "empty" in domains:
+        return f"(!args.{output}.numel() || {conditions[0]})" if conditions else "true"
+    return " && ".join([f"args.{output}.numel() != 0", *conditions])
+
+
+def _typed_body(key, c, binding, targets, excluded, device, version, profiles=(), domains=None):
     inputs = [x for x in c["signature"] if isinstance(x, str)]
     outputs = [x["write"] for x in c["signature"] if isinstance(x, dict)]
     cls = c.get("cpp_name") or "".join(w.capitalize() for w in key.split("/")[1].split("_"))
@@ -236,6 +253,7 @@ def _typed_body(key, c, binding, targets, excluded, device, version, profiles=()
             if len(profile) != len(slots):
                 raise ValueError("invalid argument profile")
             match = [f"args.{slot}.dtype() == DataType::{_DTYPES[t]}" for slot, t in zip(slots, profile)]
+            match.append(_layout_guard(slots, outputs[0], (domains or {}).get("|".join(profile), ())))
             blocked += " && !(" + " && ".join(match) + ")"
         guards.append("(" + blocked + ")")
     # Explicit limitations of the corresponding ATen ABI.
@@ -322,7 +340,8 @@ def _generate_typed(ctx, ops, restrictions, skipped):
                 allowed = []
             if allowed:
                 ctx.metadata.setdefault("typed_exceptions", {})[key] = allowed
-            cls, body = _typed_body(key, c, binding, targets, excluded, ctx.device, version, allowed)
+            domains = ctx.metadata.get("tested_domains", {}).get(key, {})
+            cls, body = _typed_body(key, c, binding, targets, excluded, ctx.device, version, allowed, domains)
             bodies.append(body)
             entries.append(key)
             includes.update(f"#include <ATen/ops/{a[0]}>" for a in targets)

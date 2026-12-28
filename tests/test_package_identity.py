@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "testing"), str(ROOT / "tools")]
 from aten_marlin_pack.generate import generate as marlin
 from aten_routing.generate import generate as routing
-from fingerprint_sdk import digest, linked_inputs, mapped
+from fingerprint_sdk import digest, linked_inputs, mapped, runtime_image, verify_loaded
 from package_identity import checksum
 
 PROJECT = '''cmake_minimum_required(VERSION 3.18)
@@ -93,6 +93,20 @@ class PackageIdentity(unittest.TestCase):
                       row.replace(f" {stat.st_ino} ", " 0 "), row + row.replace(str(path), "/other/libtest.so")):
             with patch.object(Path, "read_text", return_value=wrong), self.assertRaises(ValueError):
                 mapped(path)
+
+    def test_runtime_image_and_pinned_digest(self):
+        row = "1000-2000 r-xp 00000000 70:10 99 /lib/libinfinirt.so.2.1\n"
+        with patch.object(Path, "read_text", return_value=row), patch("fingerprint_sdk.mapped") as hashed:
+            runtime_image()
+            hashed.assert_called_once_with(Path("/lib/libinfinirt.so.2.1"))
+        for invalid in ("", row.replace("r-xp", "r--p"), row + row.replace("/lib/", "/other/")):
+            with patch.object(Path, "read_text", return_value=invalid), self.assertRaises(ValueError):
+                runtime_image()
+        with patch("fingerprint_sdk.mapped", return_value="a"*64), \
+                patch("fingerprint_sdk.linked_inputs", return_value={"runtime": "b"*64}), \
+                patch("fingerprint_sdk.runtime_image", return_value="a"*64), \
+                self.assertRaisesRegex(ValueError, "pinned runtime"):
+            verify_loaded("sdk", "runner", "cpu", "test")
 
     def test_missing_or_ambiguous_marker(self):
         image = self.root / "image"

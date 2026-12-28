@@ -7,8 +7,9 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from aten_pack.qualify import _observations, certify, checksum, evaluate, joint_log
-from qualification_fixture import verified_report
+from aten_pack.qualify import (_observations, certify, checksum, evaluate, joint_log,
+                               verify_certified, verify_screen)
+from qualification_fixture import runner_log, verified_report
 from runner_codegen import canonical_case_hash
 
 
@@ -137,6 +138,106 @@ class Qualification(unittest.TestCase):
                 check(bad)
         with self.assertRaises(ValueError):
             check(rows[:-1])
+
+    def test_diagnostics_cover_full_transcript(self):
+        log = runner_log(self.root, "a"*64)
+
+        def check(lines):
+            return evaluate(self.root, lines, "ascend", "a"*64, "test")
+
+        for warning in (["Warning: aten::demo CPU_fallback"],
+                        ["Warning: aten::demo CPU-FALLBACK"],
+                        ["Warning: aten::demo falls back", " to CPU."],
+                        ["Warning: aten::demo ", " falling back to CPU."],
+                        [json.dumps(dict(record="warning", symbol="aten::demo", code="cpu_fallback"))]):
+            for position in (0, 1, 2, len(log)):
+                with self.subTest(warning=warning, position=position):
+                    evidence = check(log[:position] + warning + log[position:])
+                    self.assertIn("demo", evidence["failed"])
+                    with self.assertRaises(ValueError):
+                        certify(self.root, evidence)
+        for warning in ("Warning: Casting input of dtype float64 to float32",
+                        "Warning: cpu_fallback",
+                        "Warning: aten::other falling back to CPU",
+                        "Warning: aten::other: an autograd kernel was not registered"):
+            with self.assertRaises(ValueError):
+                check([warning] + log)
+        self.assertFalse(check(["registered aten::_grid_sampler_2d_cpu_fallback"] + log)["failed"])
+
+    def test_runtime_is_bound_to_pinned_inputs(self):
+        for missing in ("runtime", "pinned", "different"):
+            data = copy.deepcopy(self.identity)
+            if missing == "runtime":
+                del data["runtime"]
+            elif missing == "pinned":
+                del data["inputs"]["runtime"]
+            else:
+                data["runtime"] = "e"*64
+            log = runner_log(self.root, "a"*64)
+            log[0] = "INFINIOPS_VERIFIED " + json.dumps(data)
+            with self.assertRaisesRegex(ValueError, "identity mismatch"):
+                evaluate(self.root, log, "ascend", "a"*64, "test")
+
+    def test_certification_replays_all_observations_and_counts(self):
+        report = self.release(self.complete_run())
+        for change in (dict(median_us=-1), dict(samples_us=[]), dict(median_us=3)):
+            altered = copy.deepcopy(report)
+            altered["qualified"]["demo"].update(change)
+            with self.assertRaisesRegex(ValueError, "replay"):
+                certify(self.root, altered)
+        altered = copy.deepcopy(report)
+        cases = altered["qualified"]["demo"]["cases"]
+        cases[next(iter(cases))] = []
+        with self.assertRaisesRegex(ValueError, "replay"):
+            certify(self.root, altered)
+        with self.assertRaisesRegex(ValueError, "transcripts"):
+            certify(self.root, dict(report, transcripts=[]))
+        report["transcripts"][0]["text"] += "Warning: cpu_fallback"
+        with self.assertRaisesRegex(ValueError, "transcript mismatch"):
+            certify(self.root, report)
+        self.assertTrue(json.loads((self.root / "manifest.json").read_text())["trial"])
+
+    def test_shared_archive_and_stale_source(self):
+        log = runner_log(self.root, "a"*64)
+        with tempfile.TemporaryDirectory() as archive:
+            for _ in range(2):
+                report = evaluate(self.root, log, "ascend", "a"*64, "test", archive=archive)
+            original, = Path(archive).glob("*.log")
+            saved = original.read_bytes()
+            original.write_text("partial")
+            with self.assertRaisesRegex(ValueError, "transcript mismatch"):
+                certify(self.root, report)
+            original.write_bytes(saved)
+            certify(self.root, json.loads(json.dumps(report)))
+            manifest = json.loads((self.root / "manifest.json").read_text())
+            verify_certified(self.root, manifest)
+            (self.root / "source.cc").write_text("changed")
+            with self.assertRaisesRegex(ValueError, "unchanged qualified"):
+                verify_certified(self.root, manifest)
+
+    def test_screen_only_and_terminal_failure(self):
+        def screen(lines):
+            return evaluate(self.root, lines, "ascend", "a"*64, "test", screen=True)
+        clean = runner_log(self.root, "a"*64)
+        candidate = screen(clean)
+        verify_screen(self.root, candidate)
+        with self.assertRaisesRegex(ValueError, "screening cannot promote"):
+            certify(self.root, candidate)
+        trial = runner_log(self.root, "a"*64, {"infini.demo@1:Tensor.out/ok": "result mismatch"})
+        with self.assertRaisesRegex(ValueError, "failed joint observation"):
+            evaluate(self.root, trial, "ascend", "a"*64, "test")
+        for invalid in (trial[:-1], trial[:-1] + [clean[-1]], trial + [trial[-1]], trial + [trial[2]]):
+            with self.assertRaises(ValueError):
+                screen(invalid)
+        failed = screen(trial)
+        self.assertEqual(failed["screen_findings"][0]["phase"], "invocation")
+        self.assertEqual(failed["failed"]["demo"], "result mismatch")
+        trial[3] = json.dumps(dict(json.loads(trial[3]), status="not_qualified", phase="qualification"))
+        trial[-1] = "INCOMPLETE executed=1 unsupported=0 unexecuted=0 missing_providers=0"
+        refused = screen(trial)
+        self.assertEqual(refused["screen_findings"][0]["phase"], "qualification")
+        with self.assertRaises(ValueError):
+            evaluate(self.root, trial, "ascend", "a"*64, "test")
 
     def test_all_paths_required(self):
         result = self.check(self.rows)

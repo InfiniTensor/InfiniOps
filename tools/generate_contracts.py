@@ -50,26 +50,26 @@ INVOCATION_TYPES = {"bool", "int", "int64_t", "float", "double",
                     "std::optional<int64_t>", "std::optional<double>"}
 
 
-def functional_args_overloads(cls, fn, contract):
+def functional_args_overloads(cls, fn, contract, attr_default):
     """Named tensor bundles avoid long positional calls without new dispatch."""
     return f'''using {cls}Args = contracts::{contract}::Args;
 inline Support can_prepare_{fn}(const Context& ctx, const {cls}Args& args,
-                                {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
+                                {cls}Attrs attrs{attr_default}, const Policy& policy = {{}}) {{
   return sdk::global_registry().can_prepare<contracts::{contract}>(ctx, args, attrs, policy);
 }}
 inline {cls}Plan prepare_{fn}_args(const Context& ctx, const {cls}Args& args,
-                              {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
+                              {cls}Attrs attrs{attr_default}, const Policy& policy = {{}}) {{
   return sdk::global_registry().prepare<contracts::{contract}>(ctx, args, attrs, policy);
 }}
 inline void {fn}_args(const Context& ctx, const {cls}Args& args,
-                 {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
+                 {cls}Attrs attrs{attr_default}, const Policy& policy = {{}}) {{
   const auto& registry = sdk::global_registry();
   registry.invoke<contracts::{contract}>(ctx, args, attrs, policy);
 }}
 '''
 
 
-def managed_interface(cls, fn, tensors):
+def managed_interface(cls, fn, tensors, attr_default):
     # Dependent types keep the low-level contract usable with older RT SDKs.
     # Bind while the Storage and its read/write capability are still available.
     params, views = [], []
@@ -89,14 +89,14 @@ def managed_interface(cls, fn, tensors):
     return f'''namespace infini::ops::managed {{
 template<class Execution>
 inline auto prepare_{fn}(const Execution& ctx, {params},
-                         contracts::{cls}::Attrs attrs = {{}}, const Policy& policy = {{}}) {{
+                         contracts::{cls}::Attrs attrs{attr_default}, const Policy& policy = {{}}) {{
   return ctx.template prepare<contracts::{cls}>([&](auto& binding) {{
     return contracts::{cls}::Args{{{bind}}};
   }}, attrs, policy);
 }}
 template<class Execution>
 inline void {fn}(const Execution& ctx, {params},
-                 contracts::{cls}::Attrs attrs = {{}}, const Policy& policy = {{}}) {{
+                 contracts::{cls}::Attrs attrs{attr_default}, const Policy& policy = {{}}) {{
   ctx.template invoke<contracts::{cls}>([&](auto& binding) {{
     return contracts::{cls}::Args{{{bind}}};
   }}, attrs, policy);
@@ -105,17 +105,17 @@ inline void {fn}(const Execution& ctx, {params},
 '''
 
 
-def functional_interface(cls, fn, params, names, *, namespace="functional", contract=None):
+def functional_interface(cls, fn, params, names, *, namespace="functional", contract=None, attr_default=" = {}"):
     contract = contract or cls
     return f'''namespace infini::ops::{namespace} {{
 using {cls}Attrs = contracts::{contract}::Attrs;
 using {cls}Plan = sdk::Plan<contracts::{contract}>;
-{functional_args_overloads(cls, fn, contract)}inline {cls}Plan prepare_{fn}(const Context& ctx, {params},
-                              {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
+{functional_args_overloads(cls, fn, contract, attr_default)}inline {cls}Plan prepare_{fn}(const Context& ctx, {params},
+                              {cls}Attrs attrs{attr_default}, const Policy& policy = {{}}) {{
   return sdk::global_registry().prepare<contracts::{contract}>(ctx, {{{", ".join(names)}}}, attrs, policy);
 }}
 inline void {fn}(const Context& ctx, {params},
-                 {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
+                 {cls}Attrs attrs{attr_default}, const Policy& policy = {{}}) {{
   {fn}_args(ctx, {{{", ".join(names)}}}, attrs, policy);
 }}
 }} // namespace infini::ops::{namespace}
@@ -299,7 +299,7 @@ def read_contract(path):
         "semantics",
         "limits",
     }
-    if not isinstance(spec, dict) or set(spec) - {"invocation", "published_names"} != expected:
+    if not isinstance(spec, dict) or set(spec) - {"invocation", "published_names", "functional"} != expected:
         raise ValueError("unknown or missing contract fields")
     if type(spec["version"]) is not int or not 1 <= spec["version"] <= 0xffffffff:
         raise ValueError("invalid contract version")
@@ -343,10 +343,25 @@ def read_contract(path):
             or tensor["access"] not in ("read", "write", "readwrite")
         ):
             raise ValueError("unsupported tensor fields")
+    roles = spec.get("functional", {})
+    if "functional" in spec:
+        if (not extension or not isinstance(roles, dict) or not roles
+                or set(roles) - {"required", "empty_outputs", "complex_inputs", "complex_outputs", "uses_rng"}
+                or type(roles.get("uses_rng", False)) is not bool):
+            raise ValueError("unsupported functional roles")
+        for role, access in (("complex_inputs", "read"), ("complex_outputs", "write"),
+                             ("empty_outputs", "write"), ("required", None)):
+            slots = roles.get(role, [])
+            domain = {t.get("name") for t in (spec["tensors"] if access else spec["attributes"])
+                      if isinstance(t, dict) and (not access or t["access"] == access)}
+            if (not isinstance(slots, list) or not all(isinstance(s, str) and s in domain for s in slots)
+                    or len(set(slots)) != len(slots)):
+                raise ValueError(f"invalid functional role: {role}")
     for attr in spec["attributes"]:
         if (
             not isinstance(attr, dict)
-            or set(attr) - {"equality"} != {"name", "type", "default"}
+            or set(attr) - {"equality"} != ({"name", "type"} if attr.get("name") in roles.get("required", [])
+                                           else {"name", "type", "default"})
             or not isinstance(attr["type"], str)
             or attr["type"] not in (ATTRIBUTE_TYPES if extension else ("double",))
         ):
@@ -356,7 +371,8 @@ def read_contract(path):
             or attr["equality"] != "representation"
         ):
             raise ValueError("unsupported attribute equality policy")
-        attribute_literal(attr["type"], attr["default"])
+        if "default" in attr:
+            attribute_literal(attr["type"], attr["default"])
     if extension:
         rule = spec["rule"]
         if (
@@ -497,10 +513,24 @@ def emit(spec, source_name, output):
         "symbol": "infini::ops::rules::binary_broadcast", "version": 1,
     }
     invocation = spec.get("invocation", [])
-    fields = "\n    ".join(
-        f"{a['type']} {a['name']} = {attribute_literal(a['type'], a['default'])};"
-        for a in spec["attributes"]
-    )
+    # Function parameters and aggregate initialization must agree. A required
+    # field must never silently acquire a C++ zero or an unrelated dtype.
+    attributes = spec["attributes"]
+    last_required = max((i for i, a in enumerate(attributes) if "default" not in a), default=-1)
+    attr_default = " = {}" if last_required < 0 else ""
+    if last_required < 0:
+        fields = "\n    ".join(
+            f"{a['type']} {a['name']} = {attribute_literal(a['type'], a['default'])};"
+            for a in attributes
+        )
+    else:
+        fields = "\n    ".join(f"{a['type']} {a['name']};" for a in attributes)
+        parameters, initializers = [], []
+        for i, a in enumerate(attributes):
+            default = "" if i <= last_required else " = " + attribute_literal(a["type"], a["default"])
+            parameters.append(f"{a['type']} arg{i}{default}")
+            initializers.append(f"{a['name']}(std::move(arg{i}))")
+        fields += f"\n    Attrs({', '.join(parameters)}) : {', '.join(initializers)} {{}}"
     comparisons, bitwise = [], []
     for attribute in spec["attributes"]:
         name = attribute["name"]
@@ -669,7 +699,7 @@ public:
   }}
 }};
 }} // namespace infini::ops::contracts
-{functional_interface(cls, fn, params, names)}{managed_interface(cls, fn, spec["tensors"])}'''
+{functional_interface(cls, fn, params, names, attr_default=attr_default)}{managed_interface(cls, fn, spec["tensors"], attr_default)}'''
     write_changed(output / f"{fn}.h", text)
     write_changed(output / f"{fn}.contract.json", serialized(spec) + "\n")
 

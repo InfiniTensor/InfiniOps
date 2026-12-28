@@ -50,9 +50,7 @@ def catalogue(*, empty_outputs=()):
 def lower(name, row):
     op = torch._C.parse_schema(row["schema"])
     spec, suite, header, emit, cpp = functional(
-        name, op, row["sample"], reference=row["oracle"], accept_empty=len(op.returns) > 1, defer_body=True)
-    spec["rule"]["header"] = f"mutation/{name}.h"
-    header = header.replace("<aten_pack/dense.h>", "<mutation/dense.h>")
+        name, op, row["sample"], rules_dir="mutation", reference=row["oracle"], accept_empty=len(op.returns) > 1, defer_body=True)
     guard = {
         "gather": "indices::along_axis(s.at(0).toTensor(), s.at(1).toInt(), s.at(2).toTensor()); ",
         "_convert_indices_from_coo_to_csr": "indices::sorted_in_range(s.at(0).toTensor(), s.at(1).toInt()); ",

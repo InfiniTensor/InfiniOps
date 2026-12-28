@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from aten_pack.qualify import checksum
+from aten_pack.qualify import checksum, verify_screen
 from runner_codegen import canonical_case_hash
 
 
@@ -87,6 +87,7 @@ def narrow(package, evidence, destination):
     if (not manifest["generated"] or evidence.get("failed") != {} or
             manifest["generated"].keys() != evidence["qualified"].keys()):
         raise ValueError("base contracts must pass before narrowing precision")
+    verify_screen(package, evidence)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
         root = Path(tmp) / "pack"

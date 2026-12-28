@@ -13,7 +13,7 @@ if torch is not None:
     from aten_state_pack import generate as state
     from aten_state_pack.select_profiles import narrow
     from aten_state_pack.probe_storage import bits, mismatches, probe, sentinels
-    from runner_codegen import canonical_case_hash
+    from qualification_fixture import runner_log
 
 
 @unittest.skipIf(torch is None, "requires the reference PyTorch SDK")
@@ -46,7 +46,9 @@ class StateProjection(unittest.TestCase):
             suite = json.loads((trial/suite_file).read_text())
             key = suite["contract"]
             sha = "a"*64
-            lines = [dict(record="run_manifest", explicit_stream=True)]
+            fixture = runner_log(trial, sha)
+            lines = list(map(json.loads, fixture[1:-1]))
+            by_entry = {(row["case"], row["entry"]): row for row in lines[1:]}
             excluded = {("float64",)*4, ("float16", "float16", "float32", "float32")}
             expected = []
             failed = set()
@@ -62,14 +64,24 @@ class StateProjection(unittest.TestCase):
                         if entry == ("provider" if dtype[0] == "float64" else "functional_default"):
                             status = "fail"
                             failed.add(dtype)
-                    lines.append(dict(case=key+"/"+sample["name"], device="nvidia", entry=entry,
-                                      provider="aten."+key if entry=="provider" else "policy_default",
-                                      case_hash=canonical_case_hash(key,sample), status=status,
-                                      build_expected_sdk=dict(sha256=sha)))
+                    if status == "fail":
+                        row = by_entry[key + "/" + sample["name"], entry]
+                        row.update(status=status, phase="invocation", reason="profile failed")
 
             def save(rows):
-                log.write_text("CANONICAL 2.8 cuda:0 "+sha+"\n"+"\n".join(map(json.dumps,rows)))
+                passed = sum(r.get("status") == "pass" for r in rows)
+                footer = f"FAILED invocations=2 passed={passed} unsupported=0 unexecuted=0 missing_providers=0"
+                log.write_text("\n".join(["CANONICAL 2.8 cuda:0 " + sha, fixture[0], *map(json.dumps, rows), footer]))
 
+            save(lines)
+            clean = log.read_text()
+            for warning in ("Warning: CPU_fallback", "Warning: Casting input of dtype float64 to float32"):
+                log.write_text(warning + "\n" + clean)
+                with self.assertRaisesRegex(ValueError, "requires review"):
+                    narrow(trial, log, root / "invalid")
+            log.write_text(clean.replace(fixture[0], ""))
+            with self.assertRaisesRegex(ValueError, "runtime verification"):
+                narrow(trial, log, root / "invalid")
             save(lines)
             manifest = narrow(trial,log,result)
             self.assertTrue(manifest["trial"])

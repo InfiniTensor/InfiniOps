@@ -2,6 +2,7 @@
 import hashlib
 import json
 import mmap
+import re
 from pathlib import Path
 import sys
 
@@ -57,11 +58,28 @@ def mapped(path):
         return hashlib.sha256(image).hexdigest()
 
 
+def runtime_image():
+    """Locate the one live InfiniRT executable, including a versioned SONAME."""
+    images = set()
+    for line in Path("/proc/self/maps").read_text().splitlines():
+        fields = line.split(None, 5)
+        if len(fields) != 6 or "x" not in fields[1]:
+            continue
+        name = fields[5].removesuffix(" (deleted)")
+        if re.fullmatch(r"libinfinirt\.so(?:\.\d+)*", Path(name).name):
+            images.add(Path(name))
+    if len(images) != 1:
+        raise ValueError("missing or ambiguous InfiniRT executable mapping")
+    return mapped(images.pop())
+
+
 def verify_loaded(library, runner, device, torch):
     """Call inside the host after loading the SDK and runner, before invocation."""
     library, runner = Path(library).resolve(), Path(runner).resolve()
     data = dict(device=device, torch=str(torch), library=mapped(library), runner=mapped(runner),
-                inputs=linked_inputs(library))
+                inputs=linked_inputs(library), runtime=runtime_image())
+    if data["runtime"] != data["inputs"].get("runtime"):
+        raise ValueError("loaded InfiniRT differs from pinned runtime")
     print("INFINIOPS_VERIFIED " + json.dumps(data, sort_keys=True), flush=True)
 
 

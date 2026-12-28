@@ -653,7 +653,7 @@ def check_authored_coverage(name, spec, suite):
     mandatory = suite["cases"] + suite.get("shared_cases", [])
     if not any(case.get("expect_reject") == "contract" for case in mandatory):
         raise ValueError(f"missing mandatory contract rejection: {name}")
-    defaults = {attr["name"]: attr["default"] for attr in spec["attributes"]}
+    defaults = {attr["name"]: attr["default"] for attr in spec["attributes"] if "default" in attr}
     positives = set()
     for case in mandatory + suite.get("session_cases", []):
         if "expect_reject" in case:

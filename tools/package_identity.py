@@ -5,12 +5,13 @@ import json
 from pathlib import Path
 
 
-def checksum(root):
+def checksum(root, *, manifest_bytes=None):
     """Bind an observation to all generated sources, rules, suites and mappings."""
     digest = hashlib.sha256()
     for child in sorted(path for path in root.rglob("*") if path.is_file()):
         digest.update(child.relative_to(root).as_posix().encode() + b"\0")
-        digest.update(hashlib.sha256(child.read_bytes()).digest())
+        data = manifest_bytes if manifest_bytes is not None and child == root / "manifest.json" else child.read_bytes()
+        digest.update(hashlib.sha256(data).digest())
     return digest.hexdigest()
 
 

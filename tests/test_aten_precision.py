@@ -29,7 +29,6 @@ class Precision(unittest.TestCase):
 
     def test_partial_qualification_keeps_only_verified_cases(self):
         from aten_pack.generate import generate
-        from aten_pack.qualify import checksum
 
         fn = torch.ops.aten.square.default
         x = torch.tensor([0.25, 0.5, 1.5])
@@ -42,13 +41,9 @@ class Precision(unittest.TestCase):
             trial, target = (Path(temp) / part for part in ("trial", "target"))
             generate(trial, **args)
             contract = "infini.square@1:Tensor.out/"
-            evidence = dict(device="cpu", torch=profile["torch"], library="a"*64, package=checksum(trial),
-                            qualified={"square": {"cases": {contract + "dense": [1., 2., 3.],
-                                      contract + "alternate": [1., 2., 3.],
-                                      contract + "dense_float16": [1., 2., 3.]}}}, failed={},
-                            failed_precision={"square": {"bfloat16": "unsupported"}})
-            from qualification_fixture import verified_report
-            evidence = verified_report(evidence)
+            from qualification_fixture import runner_report
+            failures = {contract + "dense_bfloat16": "unsupported"}
+            evidence = runner_report(trial, "a" * 64, failures)
             generate(target, **args, evidence=evidence)
             suite = json.loads((target / "suites/functional/square.json").read_text())
             spec = json.loads((target / "contracts/functional/square.json").read_text())
@@ -57,14 +52,17 @@ class Precision(unittest.TestCase):
                               "reject_out0_shape", "reject_out0_dtype"])
             self.assertEqual(spec["dtypes"], ["float16", "float32"])
             self.assertIn("ATen package requires cpu", (trial / "provider-package.cmake").read_text())
-            evidence["failed_precision"]["square"]["float16"] = "unsupported"
-            del evidence["qualified"]["square"]["cases"][contract + "dense_float16"]
+            filtered = json.loads((target / "manifest.json").read_text())
+            self.assertTrue(filtered["trial"])
+            self.assertNotIn("tested_library", filtered)
+            failures[contract + "dense_float16"] = "unsupported"
+            evidence = runner_report(trial, "a" * 64, failures)
             minimal = Path(temp) / "minimal"
             generate(minimal, **args, evidence=evidence)
             remaining = json.loads((minimal / "suites/functional/square.json").read_text())
             self.assertEqual(remaining["cases"], suite["cases"][:3] + suite["cases"][4:])
             evidence["failed_precision"].clear()
-            with self.assertRaisesRegex(ValueError, "inconsistent precision evidence"):
+            with self.assertRaisesRegex(ValueError, "transcript replay"):
                 generate(Path(temp) / "bad", **args, evidence=evidence)
 
     def test_distinct_capture_inputs_are_retained(self):

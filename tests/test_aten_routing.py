@@ -53,10 +53,10 @@ class RoutingContracts(unittest.TestCase):
                 cases = {suite["contract"] + "/" + c["name"]: [1., 1., 1.]
                          for c in suite["cases"] if not c.get("expect_reject")}
                 evidence["qualified"][path.stem] = dict(cases=cases)
-            from qualification_fixture import verified_report
+            from qualification_fixture import runner_report
             with self.assertRaisesRegex(ValueError, "runtime identity"):
                 generate.certify(dst, evidence)
-            evidence = verified_report(evidence)
+            evidence = runner_report(dst, evidence['library'])
             for change in (dict(torch="other"), dict(package="0"*64),
                            dict(failed_precision={"op": "dtype"})):
                 with self.assertRaises(ValueError):

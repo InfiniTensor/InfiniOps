@@ -16,6 +16,14 @@ from generate_contracts import RULE_DTYPES, attribute_literal, contract_key, loa
 CASES_PER_SOURCE = 64
 
 
+def _attribute_value(values, field):
+    if field["name"] in values:
+        return values[field["name"]]
+    if "default" not in field:
+        raise ValueError("missing required suite attribute: " + field["name"])
+    return field["default"]
+
+
 @lru_cache(maxsize=None)
 def _goldens(group):
     if not re.fullmatch(r"[a-z][a-z_0-9]*", group):
@@ -266,7 +274,7 @@ def emit_component_case(spec, case, component, *, runner_mode=False):
     parts += ["true" if case[t["name"]] is not None else "false"
               for t in spec["tensors"] if t.get("optional", False)]
     attrs = [
-        case["attributes"].get(a["name"], a["default"]) for a in spec["attributes"]
+        _attribute_value(case["attributes"], a) for a in spec["attributes"]
     ]
     values = ",".join(
         attribute_literal(a["type"], v)
@@ -390,7 +398,7 @@ def emit_tensor_cases(spec, case, component, *, device_type=None, context=None, 
             bindings.append(f"const auto& {name} = {expression};")
         offset += len(values)
     attrs = spec["attributes"]
-    attr_values = ", ".join(attribute_literal(a["type"], case["attributes"].get(a["name"], a["default"]))
+    attr_values = ", ".join(attribute_literal(a["type"], _attribute_value(case["attributes"], a))
                             for a in attrs)
     fixture = ("testing::TensorCases" if runner_mode else component["fixture"]) + "{" + ", ".join(entries) + "}"
     tensors = ", ".join(f"binding_{i}" for i in range(len(spec["tensors"])))
@@ -618,7 +626,7 @@ def generate(contracts, suites, output, suite_output_dir=None, chunk_dir=None,
             }:
                 raise ValueError("unknown suite attribute")
             attr_values = [
-                attrs.get(a["name"], a["default"]) for a in spec["attributes"]
+                _attribute_value(attrs, a) for a in spec["attributes"]
             ]
             for attribute, value in zip(spec["attributes"], attr_values):
                 attribute_literal(attribute["type"], value)

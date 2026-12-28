@@ -40,7 +40,5 @@ def catalogue():
 def lower(name, row):
     op = torch._C.parse_schema(row["schema"])
     spec, suite, header, body, cpp = functional(
-        name, op, row["sample"], complex_inputs=row["reads"], complex_outputs=row["writes"])
-    spec["rule"]["header"] = f"mutation/{name}.h"
-    header = header.replace("<aten_pack/dense.h>", "<mutation/dense.h>")
+        name, op, row["sample"], rules_dir="mutation", complex_inputs=row["reads"], complex_outputs=row["writes"])
     return spec, suite, header, body, cpp

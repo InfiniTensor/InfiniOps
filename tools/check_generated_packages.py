@@ -79,6 +79,41 @@ def fixtures(spec, suite):
     }
 
 
+def relation_coverage(plan, spec, suite):
+    """Separate declared checks, fixture diversity and actual on-device evidence."""
+    layouts, attributes = set(), set()
+    observed = {slot: {"empty": False, "list_lengths": set()} for slot in plan.outputs}
+    for case in suite["cases"]:
+        if "expect_reject" in case:
+            continue
+        attributes.add(canonical(case.get("attributes", {})))
+        layout = {}
+        for slot in [*plan.inputs, *plan.outputs]:
+            value = case[slot]
+            tensors = value if isinstance(value, list) else [value]
+            if slot in plan.inputs:
+                layout[slot] = [None if t is None else [t["shape"], t.get("strides")] for t in tensors]
+            else:
+                if isinstance(value, list):
+                    observed[slot]["list_lengths"].add(len(value))
+                if any(t is not None and 0 in t["shape"] for t in tensors):
+                    observed[slot]["empty"] = True
+        layouts.add(canonical(layout))
+    roles = spec.get("functional", {})
+    outputs = {}
+    for slot in plan.outputs:
+        outputs[slot] = {
+            "shape_relation": slot in plan.shapes,
+            "dtype_relation": slot in plan.types,
+            "permits_empty": slot in roles.get("empty_outputs", []),
+            "empty_fixture": observed[slot]["empty"],
+            "list_lengths": sorted(observed[slot]["list_lengths"]),
+        }
+    return {"outputs": outputs, "positive_input_layouts": len(layouts),
+            "positive_attributes": len(attributes), "required": roles.get("required", []),
+            "uses_rng": roles.get("uses_rng"), "alias_policy": spec.get("output_aliasing")}
+
+
 def interface_fingerprint(spec):
     """Drop per-target capabilities, retain the public ABI and rule version."""
     public = {k: v for k, v in spec.items() if k not in {"dtypes", "devices"}}
@@ -138,6 +173,7 @@ def inspect(root, path, spec, schema=None):
     generate_tuning_codec.generate(spec)
     notes = []
     negatives = sorted(case["name"] for case in suite["cases"] if case.get("expect_reject"))
+    coverage = None
     validation = "custom"
     if isinstance(rule, dict) and "::rules::dense::validate_" in rule["symbol"]:
         source = (root / "include" / rule["header"]).read_text()
@@ -145,6 +181,7 @@ def inspect(root, path, spec, schema=None):
             notes.append(f"missing versioned functional metadata: {name}")
         else:
             plan = Rules(declaration, schema)
+            coverage = relation_coverage(plan, spec, suite)
             validation = "static_relations" if plan.checks else "deferred_relations"
             if plan.checks and "\n  ".join(plan.checks) not in source:
                 notes.append(f"stale functional metadata checks: {name}")
@@ -166,6 +203,7 @@ def inspect(root, path, spec, schema=None):
         "dtypes": sorted(spec["dtypes"]),
         "negative_cases": negatives,
         "validation": validation,
+        "relation_coverage": coverage,
         "sha256": hashlib.sha256(contracts.canonical_contract(spec).encode()).hexdigest(),
         **fixtures(spec, suite),
         "findings": notes,

@@ -72,17 +72,15 @@ def catalogue():
 def lower(name, row):
     op = torch._C.parse_schema(row["schema"])
     rng = any(str(a.real_type) == "Optional[Generator]" for a in op.arguments)
-    result = functional(name, op, row["sample"], allow_rng=rng,
+    result = functional(name, op, row["sample"], rules_dir="mutation", allow_rng=rng,
                         reference=REFERENCES.get(op.name.removeprefix("aten::")))
     spec, suite, header, body, cpp = result
     if rng:
         # Refuse random goldens, even when an explicit RNG consumer is intended.
         with torch.random.fork_rng(devices=[]):
             torch.random.default_generator.manual_seed(10937)
-            repeated = functional(name, op, row["sample"], allow_rng=True)[1]
+            repeated = functional(name, op, row["sample"], rules_dir="mutation", allow_rng=True)[1]
         if suite != repeated:
             raise ValueError("nondeterministic sampling fixture")
         spec["limits"] += " Uses the execution device's default PyTorch generator and advances its state."
-    spec["rule"]["header"] = f"mutation/{name}.h"
-    header = header.replace("<aten_pack/dense.h>", "<mutation/dense.h>")
     return spec, suite, header, body, cpp

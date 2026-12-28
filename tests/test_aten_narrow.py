@@ -7,8 +7,8 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from aten_pack.narrow import narrow
-from aten_pack.qualify import certify, checksum, _observations
-from qualification_fixture import verified_report
+from aten_pack.qualify import certify, checksum
+from qualification_fixture import runner_report
 from generate_contracts import generate
 from runner_codegen import canonical_case_hash
 
@@ -40,17 +40,9 @@ class Narrow(unittest.TestCase):
         self.evidence = self.measure(self.src, self.cases, "a" * 64)
 
     def measure(self, root, cases, sha):
-        rows = [dict(record="run_manifest", explicit_stream=True)]
-        for case in cases:
-            status = "expected_rejection" if case.get("expect_reject") else "pass"
-            for entry in ("provider", "functional_default"):
-                failed = entry == "functional_default" and case["name"] == "dense_float16"
-                rows.append(dict(device="ascend", entry=entry, case=self.key + "/" + case["name"],
-                                 provider="aten." + self.key if entry == "provider" else "policy_default",
-                                 case_hash=canonical_case_hash(self.key, case),
-                                 status="fail" if failed else status, reason="golden mismatch" if failed else "",
-                                 build_expected_sdk=dict(sha256=sha), synchronized_call_us=[1, 2, 3]))
-        return verified_report(_observations(root, map(json.dumps, rows), "ascend", sha, "test"))
+        failures = {self.key + "/" + case["name"]: "golden mismatch"
+                    for case in cases if case["name"] == "dense_float16"}
+        return runner_report(root, sha, failures)
 
     def test_rebuild_rechecks_the_reduced_dtype_domain(self):
         narrow(self.src, self.evidence, self.dst)

@@ -13,13 +13,14 @@ import torch
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from aten_pack.identity import bind_target
+from aten_pack.semantics import auxiliary_checks
 from aten_catalog import select
 from generate_contracts import attribute_literal, expand_rule, read_contract, RULE_DTYPES, ATTRIBUTE_TYPES
 from generate_suites import check_tensor
 from dtype_variants import fixture_dtypes
 from aten_pack import attributes, direct, fixtures, metadata, positive, precision, vjp
 from aten_pack.samples import canonical, concrete_schema, merge, sample_id
-from aten_pack.qualify import checksum, require_identity
+from aten_pack.qualify import checksum
 
 # Dense copies lose view identity. Don't publish a new API for e.g. real(x)
 # on real inputs, even though upstream has a separate dispatcher schema.
@@ -71,7 +72,9 @@ def decode(x):
 
 
 def lower(name, op, sample, *, backward=False, allow_rng=False, gradient=None,
-          complex_inputs=(), complex_outputs=(), reference=None, defer_body=False, accept_empty=False):
+          complex_inputs=(), complex_outputs=(), reference=None, defer_body=False, accept_empty=False, rules_dir="aten_pack"):
+    if rules_dir not in ("aten_pack", "mutation"):
+        raise ValueError("unknown dense rule directory")
     paired = bool(complex_inputs or complex_outputs)
     if paired:
         if backward or gradient or not set(complex_inputs).issubset(
@@ -216,7 +219,8 @@ def lower(name, op, sample, *, backward=False, allow_rng=False, gradient=None,
         if i in complex_outputs:
             checks.append(complex_guard(key))
             check = "check_complex"
-        outputs.append(f"r.{check}(a.{key}, s.at({i}));")
+        statement = f"r.{check}(a.{key}, s.at({i}));"
+        outputs.append(auxiliary_checks(op.name).get(statement, statement))
     torch.testing.assert_close(actual, decode(result), equal_nan=False)
     preamble = ""
     post = ""
@@ -262,11 +266,15 @@ def lower(name, op, sample, *, backward=False, allow_rng=False, gradient=None,
                      "results, gradients to all floating arguments in schema and list order. "
                      "Recompute the forward pass of ")
     spec = dict(id="infini." + name, version=1, overload="Tensor.out", signature=signature,
-                attributes=attrs, rule={"header": f"aten_pack/{name}.h",
+                attributes=attrs, rule={"header": f"{rules_dir}/{name}.h",
                 "symbol": "infini::ops::rules::dense::validate_" + name, "version": 1},
                 semantics=semantics + str(op),
                 limits="Nonempty dense disjoint destinations. Unexposed parameters use schema defaults. "
                        "ATen checks argument constraints and result metadata during execution.")
+    required = {"param_" + a.name for a in op.arguments if not a.has_default_value()}
+    spec["functional"] = dict(required=[a["name"] for a in attrs if a["name"] in required],
+                              complex_inputs=["input_" + k for k in complex_inputs],
+                              complex_outputs=["out" + str(i) for i in complex_outputs])
     # VJPs may have discarded forward-only indices and saved metadata.
     spec["dtypes"] = sorted(fixture_dtypes(expand_rule(spec), [case]))
     if accept_empty:
@@ -294,7 +302,7 @@ def lower(name, op, sample, *, backward=False, allow_rng=False, gradient=None,
         if attr["name"] in {"param_dropout", "param_dropout_p", "param_unsafe"}:
             guards.append(f'if (v.{attr["name"]} != 0) return Support::No("unsafe or random mode");')
     header = f"""#pragma once
-#include <aten_pack/dense.h>
+#include <{rules_dir}/dense.h>
 namespace infini::ops::rules::dense {{
 template<unsigned Version, class A, class V>
 Support validate_{name}(const Context &, const A &a, const V &v, bool execution, bool) {{
@@ -535,9 +543,10 @@ def generate(out, captures, dispatch=None, *, mode="both", evidence=None, dtypes
     if sources:
         write_json(out / "captures.json", dict(sources=sources, replay=capture_log))
     write_json(out / "manifest.json", dict(generated=active, unavailable=gaps, vjp=derived, reference=torch.__version__,
-                                           precision=probes, **target))
+                                           precision=probes, trial=True, **target))
     if evidence is not None:
-        require_identity(evidence)
+        from aten_pack.qualify import verify_screen
+        verify_screen(out, evidence)
         if checksum(out) != evidence["package"]:
             raise ValueError("candidate package differs from the tested package")
         keep = set(evidence["qualified"])
@@ -582,8 +591,7 @@ def generate(out, captures, dispatch=None, *, mode="both", evidence=None, dtypes
             generated=active, unavailable=gaps, vjp=[k for k in derived if k in keep],
             reference=torch.__version__, device=evidence["device"], torch=evidence["torch"],
             precision={k: v for k, v in probes.items() if k in keep},
-            tested_package=evidence["package"], tested_library=evidence["library"],
-            tested_runs=evidence["runs"]))
+            trial=True, screened_from=dict(package=evidence["package"], library=evidence["library"])))
     print(out, len(active), len(gaps))
 
 

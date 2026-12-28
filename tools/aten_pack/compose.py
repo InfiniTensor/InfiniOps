@@ -5,7 +5,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from .qualify import checksum
+from .qualify import checksum, verify_certified
 
 
 def compose(base, supplement, destination, *, trial=False):
@@ -14,13 +14,14 @@ def compose(base, supplement, destination, *, trial=False):
     manifests = []
     for package in (base, supplement):
         data = json.loads((package / "manifest.json").read_text())
-        if not trial and not (data.get("tested_library") and data.get("tested_package")):
-            raise ValueError("only qualified inputs may be composed")
         manifests.append(data)
     left, right = manifests
     for key in ("device", "torch"):
         if not left.get(key) or left[key] != right.get(key):
             raise ValueError("inconsistent " + key)
+    if not trial:
+        for package, manifest in zip((base, supplement), manifests):
+            verify_certified(package, manifest)
     if set(left["generated"]) & set(right["generated"]):
         raise ValueError("duplicate contract across inputs")
     if any(not schema.startswith("aten::") for m in manifests for schema in m["generated"].values()):
@@ -50,7 +51,7 @@ def compose(base, supplement, destination, *, trial=False):
             shutil.copyfile(file, output / "providers" / ("base_" + file.name))
         active = {**left["generated"], **right["generated"]}
         gaps = {**left["unavailable"], **right["unavailable"]}
-        merged = dict(trial=trial, device=left["device"], torch=left["torch"], generated=active,
+        merged = dict(trial=True, device=left["device"], torch=left["torch"], generated=active,
                       unavailable={k: v for k, v in gaps.items() if k not in active},
                       vjp=left["vjp"] + right["vjp"], precision={**left.get("precision", {}), **right.get("precision", {})},
                       inputs=[dict(sha256=checksum(root), tested_library=m.get("tested_library"),
