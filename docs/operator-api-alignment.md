@@ -1,20 +1,5 @@
 # Operator API Alignment
 
-`SampleFromLogits` is a custom batched inverse-CDF operation. The existing
-FlashInfer-aligned `TopKTopPSamplingFromLogits` accepts per-row top-k/top-p
-and optional indices, but a single seed/offset pair and only token-ID output.
-It cannot consume independent caller-supplied draws or report the normalized
-probability under the filtered distribution. Its contract is unchanged.
-
-`SampleFromLogits` accepts one host uniform draw in [0, 1) per row. It uses
-temperature-scaled logits, applies top-k before top-p, and retains the token
-crossing the nucleus threshold. Filtered draws use descending logits with
-token ID as the tie breaker. Unfiltered draws use token-ID order even when
-another row requests filtering. Temperature below 1e-6, top-k 1 or top-p 0
-selects greedy decoding with unscaled scores and behavior logprob zero.
-Optional device outputs report both logprobs, support size and top candidates;
-the caller owns synchronization and host transfers.
-
 Encoder additions use the following targets: `OnnxGather` follows
 [ONNX Gather-13](https://onnx.ai/onnx/operators/onnx__Gather.html#gather-13),
 with an explicit axis and trailing caller-provided output as C++ adaptations.
