@@ -1,10 +1,12 @@
 #ifndef INFINI_OPS_CPU_GEMM_H_
 #define INFINI_OPS_CPU_GEMM_H_
 
+#include <type_traits>
 #include <utility>
 
 #include "base/gemm.h"
 #include "common/generic_utils.h"
+#include "data_type.h"
 #include "native/cpu/caster_.h"
 
 namespace infini::ops {
@@ -51,6 +53,10 @@ class Operator<Gemm, Device::Type::kCpu> : public Gemm,
   void Compute(const Tensor a, const Tensor b, std::optional<float> alpha,
                std::optional<float> beta, std::optional<int> trans_a,
                std::optional<int> trans_b, Tensor y) const {
+    using ComputeType = std::conditional_t<IsBFloat16<Device::Type::kCpu, T> ||
+                                               IsFP16<Device::Type::kCpu, T>,
+                                           float, T>;
+
     const auto* A = static_cast<const T*>(a.data());
     const auto* B = static_cast<const T*>(b.data());
     auto* Y = static_cast<T*>(y.data());
@@ -82,16 +88,20 @@ class Operator<Gemm, Device::Type::kCpu> : public Gemm,
 
       for (Tensor::Size i = 0; i < m_; ++i) {
         for (Tensor::Size j = 0; j < n_; ++j) {
-          float sum = 0.0f;
+          ComputeType sum = 0;
 
           for (Tensor::Size l = 0; l < k_; ++l) {
-            float a_val = Cast<float>(A_batch[i * stride_a_m + l * stride_a_k]);
-            float b_val = Cast<float>(B_batch[l * stride_b_k + j * stride_b_n]);
+            const auto a_val =
+                Cast<ComputeType>(A_batch[i * stride_a_m + l * stride_a_k]);
+            const auto b_val =
+                Cast<ComputeType>(B_batch[l * stride_b_k + j * stride_b_n]);
             sum += a_val * b_val;
           }
 
           Tensor::Size y_idx = i * stride_y_m + j * stride_y_n;
-          float y_val = beta_value == 0.0f ? 0.0f : Cast<float>(Y_batch[y_idx]);
+          const auto y_val = beta_value == 0.0f
+                                 ? ComputeType{0}
+                                 : Cast<ComputeType>(Y_batch[y_idx]);
           Y_batch[y_idx] = Cast<T>(alpha_value * sum + beta_value * y_val);
         }
       }
