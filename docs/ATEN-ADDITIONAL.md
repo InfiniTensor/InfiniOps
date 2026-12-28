@@ -74,3 +74,7 @@ library. A primary manifest from another device or Torch version is invalid.
 python3 tools/aten_additional/generate.py trial --section combined --dispatch target.json \
   --primary primary/manifest.json --trial
 ```
+
+For qualification, follow the [common build and runtime protocol](ATEN-FUNCTIONAL-PACK.md).
+Call `verify_loaded` inside the Linux host after loading both images, collect
+both timing paths and retain the entire transcript including the identity line.

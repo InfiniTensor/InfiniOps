@@ -66,3 +66,7 @@ contract's float32 reduction for multi-step sums of reduced-precision
 inputs, then convert once. A low-precision output reduction can round
 partial sums and lose small residuals under cancellation. Check both index
 widths and cancellation cases when qualifying a target.
+
+For qualification, follow the [common build and runtime protocol](ATEN-FUNCTIONAL-PACK.md).
+Call `verify_loaded` inside the Linux host after loading both images, collect
+both timing paths and retain the entire transcript including the identity line.

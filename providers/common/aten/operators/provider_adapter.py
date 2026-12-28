@@ -197,7 +197,22 @@ def _typed_schema(ctx, ops, schema):
     return header, symbol, overload, name
 
 
-def _typed_body(key, c, binding, targets, excluded, device, version):
+def load_capabilities(ctx, path):
+    import probe_aten_types as probes
+
+    ctx.watch(probes.__file__)
+    release = ctx.sdk / "version.py"
+    ctx.watch(release)
+    version = re.findall(r"""(?m)^__version__[^=\n]*= *['"]([^'"]+)['"]""", release.read_text())
+    if len(version) != 1:
+        raise ValueError("missing or ambiguous ATen SDK version")
+    request = probes.plan(ctx.contracts.parent, ctx.device, ctx.watch)
+    report = json.loads(path.read_text())
+    ctx.metadata["capability_plan"] = probes.digest(request)
+    ctx.metadata["tested_profiles"] = probes.accepted(request, report, version[0])
+
+
+def _typed_body(key, c, binding, targets, excluded, device, version, profiles=()):
     inputs = [x for x in c["signature"] if isinstance(x, str)]
     outputs = [x["write"] for x in c["signature"] if isinstance(x, dict)]
     cls = c.get("cpp_name") or "".join(w.capitalize() for w in key.split("/")[1].split("_"))
@@ -213,8 +228,16 @@ def _typed_body(key, c, binding, targets, excluded, device, version):
     args = ", ".join(params[x] for x in binding["arguments"].split())
     guards = []
     if excluded:
-        for tensor in inputs + outputs:
-            guards.extend(f"args.{tensor}.dtype() == DataType::{_DTYPES[t]}" for t in sorted(excluded))
+        slots = [s if isinstance(s, str) else s["write"] for s in c["signature"]]
+        tests = [f"args.{slot}.dtype() == DataType::{_DTYPES[t]}" for slot in slots for t in sorted(excluded)]
+        blocked = "(" + " ||\n        ".join(tests) + ")"
+        # Admit only the complete tested tuple, never a Cartesian product.
+        for profile in profiles:
+            if len(profile) != len(slots):
+                raise ValueError("invalid argument profile")
+            match = [f"args.{slot}.dtype() == DataType::{_DTYPES[t]}" for slot, t in zip(slots, profile)]
+            blocked += " && !(" + " && ".join(match) + ")"
+        guards.append("(" + blocked + ")")
     # Explicit limitations of the corresponding ATen ABI.
     if key in ("linear_algebra/matmul", "linear_algebra/addmm"):
         guards.append("attrs.full_fp32")
@@ -237,6 +260,9 @@ def _typed_body(key, c, binding, targets, excluded, device, version):
     lines = [f"struct Aten{cls} : Kernel<contracts::{cls}> {{",
              f"  using C = contracts::{cls};",
              "  static Support accepts(const C::Args &args, const C::Attrs &attrs) {"]
+    if excluded:
+        lines.append("    if (" + guards.pop(0) + ")")
+        lines.append('      return Support::No("unqualified ATen storage type combination");')
     if guards:
         lines.append("    if (" + " ||\n        ".join(guards) + ")")
         lines.append('      return Support::No("outside qualified ATen overload domain");')
@@ -287,7 +313,16 @@ def _generate_typed(ctx, ops, restrictions, skipped):
                 continue
             if excluded:
                 ctx.metadata["typed_exclusions"][key] = sorted(excluded)
-            cls, body = _typed_body(key, c, binding, targets, excluded, ctx.device, ctx.metadata["torch_version"])
+            version = ctx.metadata["torch_version"]
+            profiles = ctx.metadata.get("tested_profiles", {}).get(key, ())
+            # Explicit version exclusions take precedence over optional probes.
+            allowed = [p for p in profiles if not restrictions.get(key, set()).intersection(p)
+                       and set(p) <= set(c["dtypes"]) and set(p).intersection(excluded)]
+            if not version or tuple(map(int, version.split("."))) < (2, 4, 0):
+                allowed = []
+            if allowed:
+                ctx.metadata.setdefault("typed_exceptions", {})[key] = allowed
+            cls, body = _typed_body(key, c, binding, targets, excluded, ctx.device, version, allowed)
             bodies.append(body)
             entries.append(key)
             includes.update(f"#include <ATen/ops/{a[0]}>" for a in targets)

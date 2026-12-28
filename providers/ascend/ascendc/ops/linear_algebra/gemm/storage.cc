@@ -25,9 +25,14 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::Gemm> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (wide(a.y) && all_dense({&a.a, &a.b, &a.y}) &&
-                        a.a.ndim() >= 2 && a.b.ndim() >= 2 && a.y.ndim() <= 3)
-        ? Support::Yes() : Support::No("AscendC Gemm requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (!wide(a.y)) return Support::No("domain.dtype: y must use FP64");
+    if (!all_dense({&a.a, &a.b, &a.y}))
+      return Support::No("domain.layout: requires dense tensor arguments");
+    if (a.a.ndim() < 2) return Support::No("domain.shape: a requires rank >= 2");
+    if (a.b.ndim() < 2) return Support::No("domain.shape: b requires rank >= 2");
+    if (a.y.ndim() > 3) return Support::No("domain.shape: y requires rank <= 3");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     const int ta = v.trans_a.value_or(0), tb = v.trans_b.value_or(0);

@@ -51,6 +51,70 @@ template <class F> void rejects(F f) {
   }
   throw std::runtime_error("expected rejection");
 }
+void check_domain_defaults() {
+  const auto type = Device::Type::kCpu;
+  const Context cpu{Device(type)};
+  constexpr auto standalone = sdk::DomainRole::Standalone;
+  sdk::Registry sole;
+  sole.add_domain(provider("strided", type), standalone);
+  sole.add_variant(provider("tuned", type));
+  sole.freeze();
+  require(sole.has_default(Contract::key, type) && sole.has_domain_default(Contract::key, type) &&
+          sole.prepare<Contract>(cpu, 0, {}).provider_id() == "strided" &&
+          !sole.has_default(Contract::key, Device::Type::kNvidia),
+          "standalone domain was not scoped to the registered device");
+
+  sdk::Registry restricted;
+  restricted.add_domain(provider("strided", type, false), standalone);
+  restricted.freeze();
+  require(!restricted.can_prepare<Contract>(cpu, 0, {}), "inference widened the support domain");
+  rejects([&] { restricted.prepare<Contract>(cpu, 0, {}); });
+
+  sdk::Registry extension;
+  extension.add_domain(provider("extension", type));
+  extension.freeze();
+  require(!extension.has_default(Contract::key, type) &&
+          extension.prepare<Contract>(cpu, 0, {}, {"extension"}).provider_id() == "extension",
+          "an extension without a primary must not acquire a default");
+
+  sdk::Registry ambiguous;
+  ambiguous.add_domain(provider("first", type), standalone);
+  ambiguous.add_domain(provider("second", type), standalone);
+  ambiguous.freeze();
+  require(!ambiguous.has_default(Contract::key, type), "ambiguous domains picked by registration order");
+
+  sdk::Registry excluded;
+  excluded.add_domain(provider("optional", type), standalone);
+  excluded.freeze_with_candidates({"optional"});
+  require(!excluded.has_default(Contract::key, type), "alternative became a product default");
+
+  struct Profile : sdk::detail::RegistryProfile {
+    bool requires_explicit_default(std::string_view) const override { return true; }
+  };
+  sdk::Registry profile;
+  profile.install_profile(std::make_unique<Profile>());
+  profile.add_domain(provider("strided", type), standalone);
+  profile.freeze();
+  require(!profile.has_default(Contract::key, type), "standalone domain escaped the profile");
+
+  sdk::Registry global;
+  global.add_domain(provider("strided", type), standalone);
+  global.add(provider("all"));
+  global.freeze();
+  require(global.default_id<Contract>(type) == "all" && !global.has_domain_default(Contract::key, type), "domain shadowed an agnostic primary");
+
+  sdk::Registry mixed;
+  mixed.add_domain(provider("strided", type), standalone);
+  mixed.add_primary(provider("dense", type, false));
+  mixed.freeze();
+  require(mixed.default_id<Contract>(type) == "dense" &&
+          mixed.prepare<Contract>(cpu, 0, {}).provider_id() == "strided" &&
+          !mixed.can_prepare<Contract>(cpu, 0, {}, {"dense"}),
+          "domain default changed priority or substituted a pinned provider");
+  rejects([&] { mixed.prepare<Contract>(cpu, 0, {}, {"dense"}); });
+  rejects([&] { mixed.prepare_fixed<Contract>(cpu, 0, {}); });
+}
+
 // Simulated images on two devices of the same RT type. Candidate discovery
 // happens once per preparation, never inside the prepared execution loop.
 void check_device_images() {
@@ -201,6 +265,7 @@ int main() {
   try {
     const Context cpu{Device{Device::Type::kCpu}}, gpu{Device{Device::Type::kNvidia}},
         other{Device{Device::Type::kMoore}};
+    check_domain_defaults();
     check_device_images();
     check_cache_generation(cpu);
     check_retired_registries(cpu);

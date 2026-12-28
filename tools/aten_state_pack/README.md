@@ -73,3 +73,7 @@ visible device. Each transfer mismatch removes all profiles containing that
 dtype. A successful transfer alone cannot qualify a computation. The
 restricted trial still requires independent numerical and mutation checks.
 Keep the report together with the recorded runtime settings.
+
+For qualification, follow the [common build and runtime protocol](../../docs/ATEN-FUNCTIONAL-PACK.md).
+Call `verify_loaded` in the Linux host after loading both images. Keep the
+identity line and all invocation records in each transcript.

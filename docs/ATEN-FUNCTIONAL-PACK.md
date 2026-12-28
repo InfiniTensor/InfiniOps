@@ -27,7 +27,7 @@ cmake -S . -B build/sdk \
   -DINFINIOPS_ENABLE_PORTABLE=OFF
 ```
 
-上述配置还需传入目标的 [InfiniRT 与工具链参数](ATEN-OPERATORS.md)。芯片运行环境需要加载对应后端插件。使用共享 runner 的 tensor_cases 格式，在显式流下添加 `--native-only --profile-native --keep-going --require-explicit-stream`。保留 runner 的 stdout 原始 JSON 行，stderr 另存并在其后追加，防止厂商告警打断 JSON。CPU 不要求设备流。每个目标使用独立进程、库及日志。
+上述配置还需传入目标的 [InfiniRT 与工具链参数](ATEN-OPERATORS.md)。芯片运行环境需要加载对应后端插件。使用共享 runner 的 tensor_cases 格式，在显式流下添加 `--native-only --profile-native --profile-functional --keep-going --require-explicit-stream`。保留 runner 的完整 stdout，包括加载身份行和原始 JSON 行，stderr 另存并在其后追加，防止厂商告警打断 JSON。CPU 不要求设备流。每个目标使用独立进程、库及日志。
 
 ```sh
 python tools/aten_pack/qualify.py build/trial build/run.log build/result.json \
@@ -37,7 +37,21 @@ python tools/aten_pack/generate.py build/selected \
   --dispatch build/profile.json --evidence build/result.json
 ```
 
-资格检查读取 runner 的用例哈希、预期库 SHA256、设备、流、指定实现和默认路径的正反例，以及直接同步计时。存在失败或未执行项时仍会输出清单并返回非零。调用者另行核对已加载动态库与构建产物的身份。发现后端回到 CPU 的警告时撤销相关资格。嵌套调用需要通过独立进程单测确定调用者，再用 `--nested` 提供上游符号到受影响契约名数组的映射。没有告警不能证明所有内核都在设备上执行。
+资格检查读取 runner 的用例哈希、预期库 SHA256、设备、流、指定实现和默认路径的正反例，以及直接同步计时。运行不完整、身份不符或出现失败调用时终止认证。完整的联合运行中，个别候选未获资格时输出缺口清单并返回非零。发现后端回到 CPU 的警告时撤销相关资格。嵌套调用需要通过独立进程单测确定调用者，再用 `--nested` 提供上游符号到受影响契约名数组的映射。没有告警不能证明所有内核都在设备上执行。
+
+### 构建与运行身份
+
+每个针对指定 SDK 的 ATen 源码包都在配置阶段独立校验目标设备和完整 Torch 版本。将生成目录作为只读输入，临时文件和日志放到包外。CMake 会将各个源码包、Provider 源码清单和构建选项的摘要嵌入库文件。测试客户端在链接后保存预期库和自身的摘要。更新包或 SDK 时需重新构建库和客户端。
+
+在 Linux 测试主机上使用 `HOST_BOOTSTRAP` 加载库和测试插件。宿主在同一进程中加载完成后、调用测试入口前执行以下代码。将本仓库的 `testing` 目录或安装目录的 `share/InfiniOps/testing` 加入 Python 模块搜索路径。
+
+```python
+from fingerprint_sdk import verify_loaded
+
+verify_loaded(sdk_library, runner_plugin, device_name, torch.__version__)
+```
+
+该调用读取当前进程映射的设备号、文件编号和路径，核对两个实际加载的文件，输出 `INFINIOPS_VERIFIED` 行。测试主机和采集的完整日志属于可信输入。单独的 C++ 开发运行、未核对映射的日志及旧版日志均不能作为发布凭据。多个测试客户端分担同一包时，通过可重复的 `--additional-log` 分别传入完整日志。所有客户端必须使用同一库，每个日志独立核对运行清单、计时和汇总。归档时保存原包、SDK、客户端和未删减日志。
 
 ### 独立正例与精度校验
 
@@ -63,6 +77,25 @@ python tools/aten_pack/generate.py build/selected \
 - `qualify.py` 分别核对每条用例在指定实现、公开默认入口上的状态。缺失、重复、未通过、跨 SDK 的记录都不能为对应测试授予资格。输出中的 `failed` 是整项问题，`failed_precision` 是额外精度问题，任一非空时进程均返回非零。审核后可以用该结果生成通过子集，新增精度单独失败不会移除该算子的基础用例。
 - 缺失自动微分内核的告警即使数值吻合也要定位。使用独立进程缩小触发范围，以 `--nested` 映射后端符号至受影响的 VJP 名称，撤销这些项。无法归因时停止资格检查。
 - 契约的 `dtypes` 是最终公开签名中张量的存储类型并集。反向算子在改写签名后收集类型，保留实际输入索引和公开列表成员，排除仅在重算前向时使用的内部结果。不要据此推测每个参数的所有类型组合都可运行。记录通过的用例哈希、形状和各参数 dtype。严格绝对容差失败时保留原始差异，另做误差与算法分析。
+
+## 元数据校验与跨版本复核
+
+函数式包使用同一套规则生成 C++ 预检和对应负例。可静态推断的约束涵盖归约轴与输出形状、索引类型、广播、部分矩阵和空间变换、浮点叶子与梯度的顺序和元数据。验证只读张量描述符，不触发设备计算或同步。不要从某个样本的具体尺寸推断整个算子的合法尺寸。尤其要区分空轴列表、缺省轴和负轴，逐点反向也可能需要广播。
+
+公开的存储类型集合不能单独证明某种参数组合可用。审计报告的 `static_relations` 表示生成器提供了额外的参数或结果关系检查，其中仍可能有执行期约束。`deferred_relations` 表示生成器只确定了通用存储、布局和别名规则。依赖输入值、上游类型提升或无法静态推断的形状仍交给目标实现处理。函数式物化路径会先检查所有返回值的类型、设备和尺寸，再复制到调用者的输出。两类结果都需要目标 SDK 的真实执行证据。
+
+可在不导入 PyTorch 的情况下，从旧版函数式生成包重建**待测包**。源目录保留不变，生成的目录必须是新目录。旧资格不会随新包转移。其他工具如需更新 SDK 绑定，应在编译前完成。
+
+```sh
+python3 tools/aten_pack/metadata.py build/old-package build/new-trial
+python3 tools/aten_pack/identity.py build/new-trial
+python3 tools/check_generated_packages.py build/new-trial --output build/current.json
+python3 tools/check_generated_packages.py build/other-trial --compare build/current.json --output build/other.json
+```
+
+多份捕获文件按规范化上游签名合并。相同输入和参考结果去重，参考结果冲突时生成失败。额外的可回放输入在已选接口与类型范围内加入必测用例，包内 `captures.json` 记录来源摘要和选取情况。输入文件交换顺序不影响选取结果。
+
+对同一 SDK 的所有包在单次调用中传入。跨版本检查可重复指定 `--compare`，以先前的各端报告为参照。针对共同契约键，忽略安装头位置，允许可具体化的标量 SymInt 与 int 声明差异。公开参数顺序、语义、属性默认值和规则版本等不一致均会使检查失败。设备能力和存储类型差异单列。仅在一端出现的契约计入可用范围差异。此检查不替代跨设备数值验证。
 
 ## 批量执行与计时
 
@@ -156,7 +189,7 @@ python3 -B tools/aten_pack/qualify.py build/reduced-trial build/joint.log build/
   --joint --device "$DEVICE" --torch "$FULL_TORCH_VERSION" --sha256 "$REBUILT_LIBRARY_SHA256"
 ```
 
-`--joint` 要求一次完整的多提供方运行，包括选择清单、逐条记录和汇总。先检查全局的设备、库摘要、用例身份、调用路径、计时和计数，再核验本包的指定实现与公开默认入口。其他实现通过不能替代本包的指定实现。默认入口在选中提供方前预期拒绝非法输入时，允许提供方为空。任何失败调用、缺失汇总或未支持的必测样本都阻止联合核验通过。
+默认和 `--joint` 模式都要求完整的多提供方运行，包括选择清单、逐条记录和汇总。先检查全局的设备、库摘要、用例身份、调用路径、计时和计数，再核验本包的指定实现与公开默认入口。其他实现通过不能替代本包的指定实现。默认入口在选中提供方前预期拒绝非法输入时，允许提供方为空。任何失败调用、缺失汇总或未支持的必测样本都阻止联合核验通过。
 
 发布前必须独立核对进程实际加载的库、SDK 与构建产物，审查设备告警及剩余缺口，并通过各包自身的资格检查。`development_pass` 仅表明开发运行完成。联合检查成功且 `failed` 和 `failed_precision` 均为空后，才可对本包调用 `aten_pack.qualify.certify` 写入最终实测摘要。此操作原地更新清单，归档时另存核验前的试验包和对应日志。任何生成源码、契约、测试、SDK 或目标库变化均需重新核验。
 

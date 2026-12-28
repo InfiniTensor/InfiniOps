@@ -161,7 +161,7 @@ function(infiniops_add_test_runner name)
   target_compile_definitions(${name} PRIVATE INFINIOPS_TEST_SDK_FINGERPRINT_FILE="${_out}/sdk-fingerprint.json")
   add_custom_command(TARGET ${name} POST_BUILD
     COMMAND "${Python3_EXECUTABLE}" -B "${_INFINIOPS_TESTING_ROOT}/fingerprint_sdk.py"
-      "$<TARGET_FILE:InfiniOps::infiniops>" "${_out}/sdk-fingerprint.json" VERBATIM)
+      "$<TARGET_FILE:InfiniOps::infiniops>" "${_out}/sdk-fingerprint.json" "$<TARGET_FILE:${name}>" VERBATIM)
 endfunction()
 
 # Targets are cheap to declare; only selected adapters are built/linked.

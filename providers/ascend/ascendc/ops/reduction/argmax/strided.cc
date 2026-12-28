@@ -38,9 +38,12 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::Argmax> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (a.input.ndim() == 2 && v.dim.has_value() &&
-                        (a.input.dtype() == DataType::kFloat64 || a.input.dtype() == DataType::kInt32))
-        ? Support::Yes() : Support::No("AscendC Argmax requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (a.input.ndim() != 2) return Support::No("domain.shape: input requires rank == 2");
+    if (!v.dim.has_value()) return Support::No("domain.attribute: requires an explicit reduction axis");
+    if (a.input.dtype() != DataType::kFloat64 && a.input.dtype() != DataType::kInt32)
+      return Support::No("domain.dtype: input requires FP64 or INT32");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     const auto axis = *v.dim < 0 ? *v.dim + 2 : *v.dim;

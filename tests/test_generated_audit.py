@@ -10,7 +10,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 from aten_marlin_pack.generate import generate
 from aten_pack.qualify import checksum
-from check_generated_packages import audit, main
+from check_generated_packages import audit, compare, interface_fingerprint, main
+from aten_pack import metadata
+from aten_pack.samples import merge
 from generate_suites import check_tensor, emit_tensor_cases
 
 
@@ -44,6 +46,77 @@ class RelativeTolerance(unittest.TestCase):
             check_tensor(dict(tensor, rtol=1e-6), False, ["float32"])
 
 
+class SemanticMetadata(unittest.TestCase):
+    def test_index_reduction_guards_and_negatives(self):
+        schema = "aten::argmin(Tensor self, int? dim=None, bool keepdim=False) -> Tensor"
+        spec = dict(signature=[{"read": "input_self"}, {"write": "out0"}],
+                    dtypes=["float32", "int64"], limits="Dense.",
+                    attributes=[dict(name="param_dim", type="std::optional<int64_t>"),
+                                dict(name="param_keepdim", type="bool")],
+                    rule={"symbol": "infini::ops::rules::dense::validate_argmin", "version": 1})
+        case = dict(name="dense", attributes={"param_dim": 1, "param_keepdim": False},
+                    input_self=dict(dtype="float32", shape=[2, 3], values=list(range(6))),
+                    out0=dict(dtype="int64", shape=[2], values=[-1, -1], expected=[0, 0]))
+        suite = {"cases": [case]}
+        initial = json.dumps(case)
+        rendered = metadata.enhance(spec, suite, "#pragma once\n  Footprints f;\n", schema)
+        self.assertIn("functional_metadata::reduce", rendered)
+        self.assertIn("a.out0.dtype() == DataType::kInt64", rendered)
+        self.assertEqual(spec["rule"]["version"], 2)
+        self.assertEqual(initial, json.dumps(case))
+        negatives = {c["name"]: c for c in suite["cases"][1:]}
+        self.assertEqual(negatives["reject_out0_shape"]["out0"]["shape"], [1, 2])
+        self.assertEqual(negatives["reject_axis"]["attributes"]["param_dim"], 2)
+        self.assertEqual(negatives["reject_out0_dtype"]["out0"]["dtype"], "float32")
+        for bad in negatives.values():
+            self.assertEqual(bad["expect_reject"], "contract")
+            self.assertEqual(bad["out0"]["expected"], [-1, -1])
+
+    def test_broadcast_output_is_not_constrained_to_self(self):
+        spec = dict(signature=[{"read": "input_self"}, {"read": "input_mask"},
+                               {"read": "input_source"}, {"write": "out0"}],
+                    limits="Dense.", attributes=[])
+        for op in ("masked_fill", "masked_scatter"):
+            checks = metadata.Rules(spec, f"aten::{op}.Tensor(...) -> Tensor").checks
+            self.assertIn("broadcast(a.input_self, a.input_mask, a.out0)", checks[0])
+
+    def test_dynamic_metadata_is_not_inferred_from_an_example(self):
+        spec = dict(signature=[{"read": "input_self"}, {"write": "out0"}],
+                    attributes=[], limits="Dense.", dtypes=["float32"])
+        plan = metadata.Rules(spec, "aten::example(Tensor self) -> Tensor")
+        self.assertEqual(plan.checks, [])
+        suite = dict(cases=[dict(name="dense", attributes={},
+                                 out0=dict(dtype="float32", shape=[1], values=[0], expected=[4]))])
+        plan.negatives(spec, suite)
+        self.assertNotEqual(suite["cases"][-1]["out0"]["dtype"], "float32")
+        self.assertEqual(suite["rejected_dtypes"], [suite["cases"][-1]["out0"]["dtype"]])
+
+    def test_capture_sources_deduplicate_without_overwriting(self):
+        raw = "aten::example(Tensor self, SymInt k) -> Tensor"
+        concrete = raw.replace("SymInt", "int")
+        with tempfile.TemporaryDirectory() as t:
+            a, b = (Path(t) / name for name in ("a", "b"))
+            a.write_text(json.dumps({raw: [[1, 2], [3, None]]}))
+            b.write_text(json.dumps({concrete: [[1, 2], [3, 5], [4, 6]]}))
+            merged, sources = merge([a, b])
+            self.assertEqual((merged, sources), merge([b, a, b]))
+            self.assertEqual(merged, {concrete: [[1, 2], [3, 5], [4, 6]]})
+            self.assertEqual(sorted(map(len, sources.values())), [1, 2, 2])
+            b.write_text(json.dumps({raw: [[1, 3]]}))
+            with self.assertRaisesRegex(ValueError, "conflicting"):
+                merge([a, b])
+
+    def test_interface_separates_abi_and_sdk_capabilities(self):
+        spec = dict(semantics="ATen aten::example(Tensor self, SymInt k) -> Tensor",
+                    dtypes=["float32"], rule=dict(header="base/x.h", symbol="validate", version=2))
+        changed = dict(spec, dtypes=["float16"], rule=dict(spec["rule"], header="supp/x.h"),
+                       semantics=spec["semantics"].replace("SymInt", "int"))
+        self.assertEqual(interface_fingerprint(spec), interface_fingerprint(changed))
+        for revision in (dict(changed, rule=dict(spec["rule"], version=3)),
+                         dict(changed, semantics=spec["semantics"].replace("k)", "dim)"))):
+            self.assertNotEqual(interface_fingerprint(spec), interface_fingerprint(revision))
+
+
 class GeneratedPackageAudit(unittest.TestCase):
     def setUp(self):
         work = tempfile.TemporaryDirectory()
@@ -53,6 +126,21 @@ class GeneratedPackageAudit(unittest.TestCase):
         self.manifest = self.root / "manifest.json"
         self.contract = next((self.root / "contracts").rglob("*.json"))
         self.suite = next((self.root / "suites").rglob("*.json"))
+
+    def test_compare_catches_drift(self):
+        base = audit([self.root])
+        current = audit([self.root])
+        row, = current["packages"][0]["checks"]
+        key = row["contract"]
+        row["dtypes"] = ["bfloat16"]
+        report = compare(current, base)
+        self.assertEqual(report["interface_drift"], [])
+        self.assertEqual(report["dtype_changes"][0]["contract"], key)
+        row["interface_sha256"] = "0" * 64
+        self.assertEqual(compare(current, base)["interface_drift"], [key])
+        row["contract"] = "nonoverlapping"
+        with self.assertRaisesRegex(ValueError, "no contract"):
+            compare(current, base)
 
     def test_package_is_read_only(self):
         before = checksum(self.root)

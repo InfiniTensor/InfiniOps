@@ -5,13 +5,21 @@
 #include <cstring>
 
 namespace infini::ops::ascend::vector {
-inline bool active(const Context &ctx) {
-  int ordinal = -1;
+inline Support active_domain(const Context &ctx) {
+  if (ctx.device.type() != Device::Type::kAscend)
+    return Support::No("domain.device: expected Ascend");
+  if (!ctx.stream)
+    return Support::No("domain.stream: explicit stream required");
   const char *soc = aclrtGetSocName();
-  return ctx.device.type() == Device::Type::kAscend && ctx.stream && soc &&
-         std::strcmp(soc, "Ascend910B2C") == 0 && aclrtGetDevice(&ordinal) == ACL_SUCCESS &&
-         ordinal >= 0 && ctx.device.index() == static_cast<std::size_t>(ordinal);
+  if (!soc || std::strcmp(soc, "Ascend910B2C") != 0)
+    return Support::No("domain.device: expected Ascend910B2C");
+  int ordinal = -1;
+  if (aclrtGetDevice(&ordinal) != ACL_SUCCESS || ordinal < 0 ||
+      ctx.device.index() != static_cast<std::size_t>(ordinal))
+    return Support::No("domain.device: expected the active device");
+  return Support::Yes();
 }
+inline bool active(const Context &ctx) { return bool(active_domain(ctx)); }
 inline bool dense(const Tensor &x) { return !x.numel() || x.IsContiguous(); }
 inline int type(const Tensor &t) {
   switch (t.dtype()) {
@@ -41,6 +49,13 @@ inline bool integral(const Tensor &t) {
   }
 }
 inline bool wide(const Tensor &t) { return t.dtype() == DataType::kFloat64; }
+inline Support wide_rows(const Context &ctx, const Tensor &output) {
+  if (auto status = active_domain(ctx); !status) return status;
+  if (!wide(output)) return Support::No("domain.dtype: requires FP64 output");
+  if (output.ndim() < 1 || output.ndim() > 2)
+    return Support::No("domain.shape: requires rank one or two");
+  return Support::Yes();
+}
 inline bool raw_storage(const Tensor &t) { return wide(t) || integral(t); }
 inline uint64_t bits64(double x) {
   uint64_t bits;

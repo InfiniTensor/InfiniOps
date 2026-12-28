@@ -71,3 +71,7 @@ The provider has no runtime dependency on vLLM. The layout follows the
 [Marlin packing test](https://github.com/vllm-project/vllm/blob/ffc4f08c8ee130d4ea6347c1bf31ffd4f8af28ab/vllm/model_executor/layers/quantization/utils/marlin_utils_test.py)
 and the [column permutations](https://github.com/vllm-project/vllm/blob/ffc4f08c8ee130d4ea6347c1bf31ffd4f8af28ab/vllm/model_executor/layers/quantization/utils/marlin_utils.py)
 of the pinned format. Requalify the generated package for each target and SDK.
+
+For qualification, follow the [common build and runtime protocol](ATEN-FUNCTIONAL-PACK.md).
+Call `verify_loaded` inside the Linux host after loading both images, collect
+both timing paths and retain the entire transcript including the identity line.

@@ -11,6 +11,7 @@ import torch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from aten_pack.identity import bind_target
 from aten_pack.fixtures import _encode
 from aten_pack.generate import read_contract, tensor_case, write_json
 from aten_pack.qualify import certify
@@ -261,14 +262,8 @@ def generate(out, dispatch, profiles=None):
         shutil.copy(HERE.parent/"aten_pack/boxed.h", out)
         config = (HERE.parent/"aten_additional/provider-package.cmake").read_text()
         config = config.replace("aten_additional", "aten_state").replace("include/mutation", "include/state")
-        config += f"""
-file(STRINGS "${{INFINIOPS_ATEN_TORCH}}/version.py" _release REGEX "^__version__")
-string(REGEX REPLACE "^[^=]*= *['\\\"]([^'\\\"]+)['\\\"].*$" "\\\\1" _version "${{_release}}")
-if(NOT INFINIOPS_ATEN_DEVICE STREQUAL "{device}" OR NOT _version STREQUAL "{version}")
-  message(FATAL_ERROR "state package requires {device} and Torch {version}")
-endif()
-"""
         (out/"provider-package.cmake").write_text(config)
+        bind_target(out, device, version)
         (out/"providers/state.cc").write_text("\n".join([
             '#include "boxed.h"', '#include <ATen/ops/full.h>', *headers,
             'namespace {', 'using namespace infini::ops;', 'using namespace infini::ops::aten_ops;',

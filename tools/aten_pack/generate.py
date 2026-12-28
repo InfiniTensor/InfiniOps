@@ -12,12 +12,14 @@ import torch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from aten_pack.identity import bind_target
 from aten_catalog import select
 from generate_contracts import attribute_literal, expand_rule, read_contract, RULE_DTYPES, ATTRIBUTE_TYPES
 from generate_suites import check_tensor
 from dtype_variants import fixture_dtypes
-from aten_pack import attributes, direct, fixtures, positive, precision, vjp
-from aten_pack.qualify import checksum
+from aten_pack import attributes, direct, fixtures, metadata, positive, precision, vjp
+from aten_pack.samples import canonical, concrete_schema, merge, sample_id
+from aten_pack.qualify import checksum, require_identity
 
 # Dense copies lose view identity. Don't publish a new API for e.g. real(x)
 # on real inputs, even though upstream has a separate dispatcher schema.
@@ -66,13 +68,6 @@ def decode(x):
             return getattr(torch, x["torch"].split(".")[-1])
         return torch.tensor(x["values"], dtype=getattr(torch, x["dtype"])).reshape(x["shape"])
     return x
-
-
-def concrete_schema(schema):
-    # The lowerer only passes concrete scalar values. Never rewrite tensor
-    # lists, return types, defaults, names or alias annotations.
-    params, sep, returns = schema.partition(" -> ")
-    return re.sub(r"(?<=[(, ])SymInt (?=[a-zA-Z_])", "int ", params) + sep + returns
 
 
 def lower(name, op, sample, *, backward=False, allow_rng=False, gradient=None,
@@ -335,8 +330,39 @@ def write_json(path, data):
     path.write_text(json.dumps(data, allow_nan=False, sort_keys=True) + "\n")
 
 
-def generate(out, captures, dispatch=None, *, mode="both", evidence=None, dtypes=(), include=None, supplement=None):
-    probes, original_dtypes = {}, {}
+def replay_inputs(samples, primary, op, spec, suite, lower_sample, name, backward):
+    log = {}
+    keys = ["attributes"] + [f["read"] for f in spec["signature"] if "read" in f]
+
+    def key(case):
+        return canonical([case[k] for k in keys])
+
+    seen = {key(c): c["name"] for c in suite["cases"] if "expect_reject" not in c}
+    for item in samples:
+        identity = sample_id(str(op), item)
+        if item is primary:
+            log[identity] = "dense"
+            continue
+        try:
+            other, tests, *_ = lower_sample(name, op, item, backward=backward)
+            if (dict(other, dtypes=spec["dtypes"]) != spec or
+                    not set(other["dtypes"]).issubset(spec["dtypes"])):
+                log[identity] = "outside base contract"
+                continue
+            case = tests["cases"][0]
+            fingerprint = key(case)
+            if fingerprint not in seen:
+                case["name"] = "capture_" + identity[:16]
+                seen[fingerprint] = case["name"]
+                suite["cases"].append(case)
+            log[identity] = seen[fingerprint]
+        except (ValueError, AssertionError, TypeError, RuntimeError, AttributeError) as exc:
+            log[identity] = "unreplayable: " + type(exc).__name__
+    return log
+
+
+def generate(out, captures, dispatch=None, *, mode="both", evidence=None, dtypes=(), include=None, supplement=None, sources=None):
+    probes, original_dtypes, capture_log = {}, {}, {}
     existing = {path.stem for path in HERE.parents[1].glob("contracts/*/*.json")}
     schemas = [str(s) for s in torch._C._jit_get_all_schemas()]
     catalog = select(schemas, existing)
@@ -430,10 +456,9 @@ def generate(out, captures, dispatch=None, *, mode="both", evidence=None, dtypes
             if len(matches) != 1:
                 gaps[name] = "missing registration or schema drift"
                 continue
-            if schema in captures and matches[0] not in captures:
-                captures = {**captures, matches[0]: captures[schema]}
             schema = matches[0]
-        if schema not in captures:
+        samples = captures.get(schema, captures.get(concrete_schema(schema), []))
+        if not samples:
             gaps[name] = "no reproducible fixture"
             continue
         op = torch._C.parse_schema(schema)
@@ -443,7 +468,8 @@ def generate(out, captures, dispatch=None, *, mode="both", evidence=None, dtypes
             gaps[name] = "JIT-only schema"
             continue
         replay = partial(lower, gradient=named_grads.get(name))
-        for sample in sorted(captures[schema], key=lambda s: len(str(s))):
+        ordered = sorted(samples, key=lambda s: (len(canonical(s)), canonical(s)))
+        for sample in ordered:
             try:
                 spec, suite, header, body, cpp = replay(name, op, sample, backward=backward, defer_body=True)
                 positive.augment(name, op, spec, suite, lower)
@@ -454,10 +480,15 @@ def generate(out, captures, dispatch=None, *, mode="both", evidence=None, dtypes
         else:
             continue
         gaps.pop(name, None)
+        if sources:
+            # Retain every distinct, replayable input for this ABI. Extra
+            # examples must not implicitly extend the qualified dtype domain.
+            capture_log[name] = replay_inputs(ordered, sample, op, spec, suite, replay, name, backward)
         if dtypes:
             original_dtypes[name] = spec["dtypes"]
             probes[name] = precision.augment(name, op, sample, spec, suite, backward=backward,
                                              lower=replay, dtypes=dtypes)
+        header = metadata.enhance(spec, suite, header, schema)
         path = out / f"contracts/functional/{name}.json"
         write_json(path, spec)
         read_contract(path)
@@ -499,19 +530,14 @@ def generate(out, captures, dispatch=None, *, mode="both", evidence=None, dtypes
     if include is not None and set(include) != set(active):
         raise ValueError(f"requested contracts unavailable: {sorted(set(include) - set(active))}")
     if target:
-        # Fail at configure time if a trial or selected package is moved to a different SDK.
-        with (out / "provider-package.cmake").open("a") as config:
-            config.write(f"""
-file(STRINGS "${{INFINIOPS_ATEN_TORCH}}/version.py" _pack_release REGEX "^__version__")
-string(REGEX REPLACE "^[^=]*= *['\\\"]([^'\\\"]+)['\\\"].*$" "\\\\1" _pack_version "${{_pack_release}}")
-if(NOT INFINIOPS_ATEN_DEVICE STREQUAL "{device}" OR NOT _pack_version STREQUAL "{target['torch']}")
-  message(FATAL_ERROR "ATen package requires {device} and Torch {target['torch']}")
-endif()
-""")
+        bind_target(out, device, target["torch"])
     emit(out, entries)
+    if sources:
+        write_json(out / "captures.json", dict(sources=sources, replay=capture_log))
     write_json(out / "manifest.json", dict(generated=active, unavailable=gaps, vjp=derived, reference=torch.__version__,
                                            precision=probes, **target))
     if evidence is not None:
+        require_identity(evidence)
         if checksum(out) != evidence["package"]:
             raise ValueError("candidate package differs from the tested package")
         keep = set(evidence["qualified"])
@@ -556,7 +582,8 @@ endif()
             generated=active, unavailable=gaps, vjp=[k for k in derived if k in keep],
             reference=torch.__version__, device=evidence["device"], torch=evidence["torch"],
             precision={k: v for k, v in probes.items() if k in keep},
-            tested_package=evidence["package"], tested_library=evidence["library"]))
+            tested_package=evidence["package"], tested_library=evidence["library"],
+            tested_runs=evidence["runs"]))
     print(out, len(active), len(gaps))
 
 
@@ -585,16 +612,14 @@ if __name__ == "__main__":
     base = json.loads(args.supplement.read_text()) if args.supplement else None
     if base and any(base.get(k) != dispatch.get(k) for k in ("device", "torch")):
         parser.error("supplement target differs from the base SDK")
-    samples = {}
-    for file in args.captures:
-        samples.update(json.loads(file.read_text()))
+    samples, sources = merge(args.captures)
     if args.out.exists():
         parser.error("output directory must be new")
     import tempfile
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.out.parent) as staging:
         target = Path(staging) / "candidate"
-        generate(target, samples, dispatch,
+        generate(target, samples, dispatch, sources=sources,
                  include=set(args.include.read_text().split()) if args.include else None,
                  supplement=base["generated"] if base is not None else None,
                  dtypes=tuple(dict.fromkeys(args.precision)), mode=args.mode,

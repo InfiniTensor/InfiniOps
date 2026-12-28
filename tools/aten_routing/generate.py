@@ -9,6 +9,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from aten_pack.identity import bind_target
 from generate_contracts import read_contract
 from aten_pack.qualify import certify
 
@@ -155,6 +156,7 @@ def generate(root, target):
     shutil.copy(HERE/"rules.h", root/"include/routing")
     shutil.copy(HERE.parent/"aten_pack/dense.h", root/"include/routing")
     shutil.copy(HERE/"provider-package.cmake", root)
+    bind_target(root, device, version)
     for name, description, reads, writes, defaults, dtypes, cases in definitions():
         signature = []
         for mode, names in (("read", reads), ("write", writes)):

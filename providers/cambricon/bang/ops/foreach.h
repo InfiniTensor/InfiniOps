@@ -38,6 +38,7 @@ __mlu_global__ void list_kernel(BangList list) {
 #else
 namespace {
 template<class C> struct ListKernel : sdk::Implementation<C> {
+  static constexpr auto domain_role = sdk::DomainRole::Standalone;
   using Args = typename C::Args;
   using Attrs = typename C::Attrs;
   using List = std::vector<Tensor>;

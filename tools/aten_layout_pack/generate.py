@@ -10,6 +10,7 @@ import torch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from aten_pack.identity import bind_target
 from device_catalog import canonical_name
 from aten_pack.probe import probe
 from aten_layout_pack import cases
@@ -190,14 +191,7 @@ def generate(out, device, key, *, standalone_pool=False, inventory=None):
     shutil.copy(HERE.parent / "aten_pack/boxed.h", out)
     shutil.copy(HERE / "rules.h", out / "include/aten_layout")
     shutil.copy(HERE.parent / "aten_pack/dense.h", out / "include/aten_layout")
-    with (out / "provider-package.cmake").open("a") as config:
-        config.write(f"""
-file(STRINGS "${{INFINIOPS_ATEN_TORCH}}/version.py" _release REGEX "^__version__")
-string(REGEX REPLACE "^[^=]*= *['\\\"]([^'\\\"]+)['\\\"].*$" "\\\\1" _version "${{_release}}")
-if(NOT INFINIOPS_ATEN_DEVICE STREQUAL "{device}" OR NOT _version STREQUAL "{version}")
-  message(FATAL_ERROR "ATen layout package requires {device} and Torch {version}")
-endif()
-""")
+    bind_target(out, device, version)
     active, unavailable, headers, bodies, bindings = {}, {}, ['#include "boxed.h"'], [], []
     def lookup(symbol, dispatch_key):
         if inventory is None:

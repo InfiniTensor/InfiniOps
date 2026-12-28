@@ -28,10 +28,9 @@ void launch_bang_copy_storage(StorageCopy a, cnrtQueue_t queue) {
 namespace {
 struct Native final : Numeric<contracts::Copy> {
   static Support supports(const Context &ctx, const Args &a, const Attrs &v) {
-    return eligible(ctx, a, v) ? Support::Yes() : Support::No("MLU Copy exceeds device kernel domain");
-  }
-  static bool eligible(const Context &ctx, const Args &a, const Attrs &v) {
-    return domain(ctx, a, false) && !floating(a.input);
+    if (auto status = domain(ctx, a, false); !status) return status;
+    if (floating(a.input)) return Support::No("domain.dtype: input is covered by floating kernels");
+    return Support::Yes();
   }
   void execute(const Context &ctx, const Args &a, const Attrs &v) override {
     launch_bang_copy_storage({

@@ -384,7 +384,7 @@ foreach(_op IN ITEMS batch_norm_inference max_pool2d)
 endforeach()
 
 # Generator fixtures do not require a vendor SDK or a device.
-foreach(_test provider_generation provider_coverage generated_audit generated_aten generated_flashinfer
+foreach(_test package_identity provider_generation provider_coverage generated_audit generated_aten generated_flashinfer
     flashinfer_pack aten_catalog aten_pack aten_narrow aten_defaults aten_preferences aten_extension aten_precision aten_positive
     master_pack master_pack_indices aten_state_pack aten_layout_pack aten_routing aten_marlin_pack master_equivalence compare_runner_paths)
   add_test(NAME ${_test} COMMAND "${Python3_EXECUTABLE}" -B
@@ -409,3 +409,9 @@ add_test(NAME storage_rebind COMMAND infiniops_storage_rebind)
 add_test(NAME storage_aten_reference COMMAND "${Python3_EXECUTABLE}" -B
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_storage_reference.py" "$<TARGET_FILE:infiniops_storage_rebind>")
 set_tests_properties(storage_aten_reference PROPERTIES SKIP_RETURN_CODE 77)
+
+add_executable(infiniops_functional_metadata tests/test_functional_metadata.cc)
+target_compile_features(infiniops_functional_metadata PRIVATE cxx_std_17)
+target_include_directories(infiniops_functional_metadata PRIVATE include)
+target_link_libraries(infiniops_functional_metadata PRIVATE InfiniRT::infinirt)
+add_test(NAME functional_metadata COMMAND infiniops_functional_metadata)

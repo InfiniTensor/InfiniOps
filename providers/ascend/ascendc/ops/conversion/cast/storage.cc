@@ -26,9 +26,13 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::Cast> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (a.input.dtype() == DataType::kFloat32 && (integral(a.out) || a.out.dtype() == DataType::kBool) &&
-                        dense(a.input) && dense(a.out))
-        ? Support::Yes() : Support::No("AscendC Cast requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (a.input.dtype() != DataType::kFloat32) return Support::No("domain.dtype: input requires FP32");
+    if (!integral(a.out) && a.out.dtype() != DataType::kBool)
+      return Support::No("domain.dtype: output requires integer or boolean storage");
+    if (!dense(a.input)) return Support::No("domain.layout: input must be dense");
+    if (!dense(a.out)) return Support::No("domain.layout: out must be dense");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     check(aclrtlaunch_infini_storage_cast(1, static_cast<aclrtStream>(c.stream),

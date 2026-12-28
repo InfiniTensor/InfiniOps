@@ -34,11 +34,16 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::SeparateTableRope> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (((wide(a.input) && wide(a.sin_table)) ||
-                         (!wide(a.input) && !wide(a.sin_table) && a.positions.element_size() <= 2)) &&
-                        a.positions.IsContiguous() && a.input.IsContiguous() && a.out.IsContiguous() &&
-                        a.sin_table.IsContiguous() && a.cos_table.IsContiguous())
-        ? Support::Yes() : Support::No("AscendC SeparateTableRope requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (!((wide(a.input) && wide(a.sin_table)) ||
+                         (!wide(a.input) && !wide(a.sin_table) && a.positions.element_size() <= 2)))
+      return Support::No("domain.dtype: requires matching precision and a supported position width");
+    if (!a.positions.IsContiguous()) return Support::No("domain.layout: positions must be contiguous");
+    if (!a.input.IsContiguous()) return Support::No("domain.layout: input must be contiguous");
+    if (!a.out.IsContiguous()) return Support::No("domain.layout: out must be contiguous");
+    if (!a.sin_table.IsContiguous()) return Support::No("domain.layout: sin_table must be contiguous");
+    if (!a.cos_table.IsContiguous()) return Support::No("domain.layout: cos_table must be contiguous");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     check(aclrtlaunch_infini_storage_separate_table_rope(1, static_cast<aclrtStream>(c.stream),

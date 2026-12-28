@@ -21,8 +21,9 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::Gelu> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (wide(a.out) && a.out.ndim() >= 1 && a.out.ndim() <= 2 && !v.tanh_approximation)
-        ? Support::Yes() : Support::No("AscendC Gelu requires a supported Ascend910B2C binding");
+    if (auto status = wide_rows(c, a.out); !status) return status;
+    if (v.tanh_approximation) return Support::No("domain.attribute: tanh approximation is unavailable");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     check(aclrtlaunch_infini_storage_gelu(1, static_cast<aclrtStream>(c.stream),

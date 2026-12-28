@@ -36,8 +36,13 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::MaxPool2d> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (wide(a.out) && dense(a.input) && dense(a.out) && (!a.indices || dense(*a.indices)))
-        ? Support::Yes() : Support::No("AscendC MaxPool2d requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (!wide(a.out)) return Support::No("domain.dtype: out must use FP64");
+    if (!dense(a.input)) return Support::No("domain.layout: input must be dense");
+    if (!dense(a.out)) return Support::No("domain.layout: out must be dense");
+    if (a.indices && !dense(*a.indices))
+      return Support::No("domain.layout: indices must be dense when provided");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     const auto &stride = v.stride.empty() ? v.kernel : v.stride;

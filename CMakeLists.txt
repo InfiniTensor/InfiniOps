@@ -86,6 +86,8 @@ option(INFINIOPS_ENABLE_PORTABLE "Build explicit-only host diagnostic implementa
 if(INFINIOPS_ENABLE_PORTABLE)
   add_subdirectory(providers/portable)
 endif()
+include(cmake/PackageIdentity.cmake)
+infiniops_bind_package_inputs(infiniops)
 add_library(InfiniOps::infiniops ALIAS infiniops)
 target_compile_features(infiniops PUBLIC cxx_std_17)
 target_compile_definitions(infiniops PRIVATE INFINIOPS_BUILDING_LIBRARY=1)

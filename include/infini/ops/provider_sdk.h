@@ -484,6 +484,10 @@ public:
 // Execution cost depends on how the plan will be used, not on the API spelling.
 enum class Use { Immediate, Cached, Retained };
 
+// A domain extends a public entry. Only a reviewed, self-contained domain
+// can also serve as the entry in a product with no applicable primary.
+enum class DomainRole { Extension, Standalone };
+
 class Registry {
   friend struct detail::FixedProviderAccess;
 
@@ -651,12 +655,14 @@ public:
   }
   // Domain extensions are considered only when the chosen default rejects
   // the binding. They never intercept a pinned ID or an execution failure.
-  template<class C> void add_domain(Provider<C> provider) {
+  template<class C> void add_domain(Provider<C> provider, DomainRole role = DomainRole::Extension) {
     if (!provider.device) throw std::invalid_argument("domain requires a device");
     const auto key = std::make_pair(std::type_index(typeid(C)), *provider.device);
     const auto id = provider.id;
     add_variant(std::move(provider));
     domains_[key].push_back(id);
+    if (role == DomainRole::Standalone)
+      registration_contracts_.at(C::key).standalone.push_back(id);
   }
   template<class C> using Online = bool (*)(const Registry &, const Context &,
       const typename C::Args &, const typename C::Attrs &, const std::vector<std::string> &);
@@ -789,7 +795,7 @@ private:
       auto record = contract;
       if (record == registration_contracts_.end())
         record = registration_contracts_.emplace(Contract::key,
-            Registration{inserted->second.get(), {}}).first;
+            Registration{inserted->second.get(), {}, {}}).first;
       if (variant)
         record->second.variants.push_back(inserted->second.get());
     } catch (...) {
@@ -885,6 +891,11 @@ public:
         else
           group->second.agnostic.push_back(id);
       }
+      // A standalone domain is still a variant. Keep its priority below
+      // *all* ordinary providers, including device-agnostic registrations.
+      for (const auto &[key, registration] : registration_contracts_) {
+        if (!profile_ && !registration.standalone.empty()) candidates.try_emplace(key);
+      }
       fixed_catalogs_.each_provider([&](const auto &record) {
         if (alternatives.count(record.id))
           return;
@@ -922,6 +933,18 @@ public:
           if (ids.size() == 1 && device != global_device)
             resolved_devices[key].try_emplace(device, ids.front());
         }
+        const auto dynamic = registration_contracts_.find(key);
+        if (dynamic == registration_contracts_.end() || !group.agnostic.empty()) continue;
+        std::map<Device::Type, const std::string *> standalone;
+        for (const auto &id : dynamic->second.standalone) {
+          if (alternatives.count(id)) continue;
+          const auto device = *providers_.at(id)->declared_device();
+          if (device == global_device || group.by_device.count(device)) continue;
+          auto [it, unique] = standalone.emplace(device, &id);
+          if (!unique) it->second = nullptr;
+        }
+        for (const auto &[device, id] : standalone)
+          if (id) resolved_devices[key].try_emplace(device, *id);
       }
       defaults_ = std::move(resolved);
       device_defaults_ = std::move(resolved_devices);
@@ -949,6 +972,19 @@ public:
       return false;
     const auto declared = check_default(key, global->second, "invalid default");
     return !declared || *declared == device;
+  }
+  // A product may explicitly pin a domain or infer a standalone one.
+  // Introspection is cold and must not instantiate a fixed provider.
+  bool has_domain_default(const std::string &key, Device::Type device) const {
+    if (!has_default(key, device)) return false;
+    const auto device_map = device_defaults_.find(key);
+    const auto &id = device_map != device_defaults_.end() && device_map->second.count(device)
+                         ? device_map->second.at(device) : defaults_.at(key);
+    const auto provider = providers_.find(id);
+    if (provider == providers_.end()) return false;
+    const auto group = domains_.find({provider->second->contract_type(), device});
+    return group != domains_.end() &&
+           std::find(group->second.begin(), group->second.end(), id) != group->second.end();
   }
   template <class Contract>
   bool is_composed(const std::string &id, Device::Type device) const {
@@ -1231,6 +1267,7 @@ private:
     const auto it = domains_.find({std::type_index(typeid(C)), ctx.device.type()});
     if (it != domains_.end()) {
       for (const auto &id : it->second) {
+        if (id == provider->value.id) continue;
         auto choice = lookup<C>(id, ctx.device.type());
         if (check_preparation(*choice, ctx, args, attrs)) {
           provider = std::move(choice);
@@ -1546,6 +1583,7 @@ private:
   struct Registration {
     const ProviderBase *representative;
     std::vector<const ProviderBase *> variants;
+    std::vector<std::string> standalone;
     bool is_variant(const ProviderBase *value) const {
       return std::find(variants.begin(), variants.end(), value) != variants.end();
     }

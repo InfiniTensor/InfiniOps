@@ -15,11 +15,16 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::MaskedFillScalar> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (wide(a.out) && all_dense({&a.input, &a.mask, &a.out}) &&
-                        a.input.numel() == a.out.numel() &&
-                        (a.mask.numel() == 1 || a.mask.numel() == a.out.numel() ||
+    if (auto status = active_domain(c); !status) return status;
+    if (!wide(a.out)) return Support::No("domain.dtype: out must use FP64");
+    if (!all_dense({&a.input, &a.mask, &a.out}))
+      return Support::No("domain.layout: requires dense tensor arguments");
+    if (a.input.numel() != a.out.numel())
+      return Support::No("domain.shape: input must have the output element count");
+    if (!(a.mask.numel() == 1 || a.mask.numel() == a.out.numel() ||
                          (a.out.ndim() && a.mask.numel() == a.out.size(-1))))
-        ? Support::Yes() : Support::No("AscendC MaskedFillScalar requires a supported Ascend910B2C binding");
+      return Support::No("domain.shape: mask must be scalar, per-element or per-row suffix");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     check(aclrtlaunch_infini_storage_masked_fill_scalar(1, static_cast<aclrtStream>(c.stream),

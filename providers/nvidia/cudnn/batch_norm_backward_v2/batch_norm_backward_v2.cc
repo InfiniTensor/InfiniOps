@@ -123,13 +123,13 @@ struct nvidia_cudnn_batch_norm_backward_v2 final {
 
 void nvidia_cudnn_batch_norm_backward_v2::publish(sdk::Registry &registry) {
   const std::string id = "nvidia.cudnn.batch_norm_backward.v2";
-  registry.add<Contract>({id, Contract::hash, supports,
+  registry.add_domain<Contract>({id, Contract::hash, supports,
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &)
           -> std::unique_ptr<sdk::Implementation<Contract>> {
         if (!args.grad_input) return std::make_unique<ParameterPlan>();
         return std::make_unique<BackwardPlan>(context, args);
-      }, device});
-  // A sole provider is inferred. When CUDA is present it owns the saved-statistics default.
+      }, device}, sdk::DomainRole::Standalone);
+  // CUDA remains the primary. The parameter-only path can also bind strides.
 }
 } // namespace
 

@@ -1,5 +1,6 @@
 """Turn direct-call evidence into an SDK-specific list of eligible bindings."""
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import math
@@ -9,20 +10,35 @@ from pathlib import Path
 from statistics import median
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from package_identity import checksum
 from runner_codegen import canonical_case_hash
 
 
-def checksum(root):
-    """Bind an observation to all generated sources, rules, suites and mappings."""
-    digest = hashlib.sha256()
-    for child in sorted(path for path in root.rglob("*") if path.is_file()):
-        digest.update(child.relative_to(root).as_posix().encode() + b"\0")
-        digest.update(hashlib.sha256(child.read_bytes()).digest())
-    return digest.hexdigest()
+def _digest(value):
+    return isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value)
+
+
+def require_identity(evidence):
+    """Only a complete transcript tied to an actual SDK and client can promote."""
+    runs = evidence.get("runs")
+    if not runs or not isinstance(runs, list):
+        raise ValueError("missing verified runtime identity")
+    for run in runs:
+        if not isinstance(run, dict) or not isinstance(run.get("inputs"), dict):
+            raise ValueError("missing build inputs")
+        inputs = run["inputs"]
+        if (not _digest(run.get("runner")) or not _digest(run.get("library")) or
+                not _digest(run.get("transcript")) or not isinstance(inputs.get("packages"), list) or
+                any(run.get(k) != evidence.get(k) for k in ("device", "torch", "library")) or
+                not _digest(inputs.get("providers")) or not _digest(inputs.get("options")) or
+                not _digest(evidence.get("package")) or
+                evidence["package"] not in inputs.get("packages", ())):
+            raise ValueError("tested library, runner, SDK or package identity mismatch")
 
 
 def certify(out, evidence):
     """Promote only the entire, byte-identical candidate executed on this SDK."""
+    require_identity(evidence)
     path = out / "manifest.json"
     manifest = json.loads(path.read_text())
     if checksum(out) != evidence.get("package") or any(
@@ -38,19 +54,21 @@ def certify(out, evidence):
         expected = {suite["contract"] + "/" + c["name"] for c in suite["cases"] if not c.get("expect_reject")}
         if not expected or expected != set(observations.get("cases", {})):
             raise ValueError(f"missing observations for {name}")
-    manifest.update(trial=False, tested_package=evidence["package"], tested_library=evidence["library"])
+    manifest.update(trial=False, tested_package=evidence["package"], tested_library=evidence["library"],
+                    tested_runs=evidence["runs"])
     path.write_text(json.dumps(manifest, allow_nan=False, sort_keys=True) + "\n")
 
 
 def joint_log(lines, device, library):
-    """Validate a complete runner transcript before projecting ATen observations.
+    """Validate a complete runner transcript, preserving all rows for downstream checks.
 
     The launcher must independently verify the loaded SDK. All observations,
     including those for other providers, participate in the run-level checks.
     """
     manifest = summary = None
     required, inputs, observations = {}, {}, set()
-    passed = rejected = 0
+    passed = rejected = public = 0
+    checked, public_checked = set(), set()
     for line in lines:
         if not line.lstrip().startswith("{"):
             yield line  # Preserve warnings, including nested CPU fallback.
@@ -70,6 +88,7 @@ def joint_log(lines, device, library):
             raise ValueError("record outside joint run")
         if row.get("record") == "run_summary":
             summary = row
+            yield line
             continue
         case, provider = row["case"], row["provider"]
         if (row.get("device") != device or row.get("build_expected_sdk", {}).get("sha256") != library or
@@ -77,7 +96,8 @@ def joint_log(lines, device, library):
                 required.get(case, row["case_hash"]) != row["case_hash"]):
             raise ValueError("joint observation identity mismatch")
         # Functional validation may reject before any implementation is selected.
-        if not provider and row["status"] == "expected_rejection" and row.get("entry") == "functional_default":
+        if (not provider and row["status"] in ("expected_rejection", "not_qualified")
+                and row.get("entry") == "functional_default"):
             provider = "policy_default"
         if (case, provider) in observations:
             raise ValueError("duplicate joint observation")
@@ -87,6 +107,10 @@ def joint_log(lines, device, library):
             passed += status == "pass"
             rejected += status == "expected_rejection"
             entry = row["entry"]
+            checked.add(case)
+            if entry == "functional_default":
+                public += 1
+                public_checked.add(case)
             if (not provider or entry not in ("functional_default", "provider") or
                     (entry == "functional_default") != (provider == "policy_default")):
                 raise ValueError("incorrect joint invocation path")
@@ -97,16 +121,68 @@ def joint_log(lines, device, library):
                     raise ValueError("missing joint timing")
         elif status != "not_qualified":
             raise ValueError("failed joint observation")
-        if provider in ("", "policy_default", "aten." + case.split("/")[0]):
-            yield line
+        yield line
     if (not summary or summary.get("status") not in ("pass", "development_pass") or
-            summary.get("unsupported_cases") != 0 or not required.keys() <= inputs.keys() or
+            summary.get("unsupported_cases") != 0 or not required.keys() <= checked or
+            summary.get("public_invocations", public) != public or
+            any(item.get("public_required") and item["case"] not in public_checked
+                for item in manifest["required_selected"]) or
             len(inputs) != manifest["selected_cases"] or len(inputs) != summary.get("selected_cases") or
             passed != summary.get("executed_invocations") or rejected != summary.get("expected_rejections")):
         raise ValueError("incomplete joint run")
 
 
-def evaluate(package, log, device, library, sdk, nested=None):
+def evaluate(package, log, device, library, sdk, nested=None, *, additional=()):
+    """Verify every full runner transcript before using its ATen observations.
+
+    A suite can be sharded across several runners. Each must load the same SDK,
+    attest its own client and pass the complete run-level checks independently.
+    """
+    runs = []
+
+    def project():
+        for lines in (log, *additional):
+            identity = None
+            started = False
+            transcript = hashlib.sha256()
+            for line in joint_log(lines, device, library):
+                transcript.update(line.rstrip("\r\n").encode() + b"\n")
+                if line.startswith("INFINIOPS_VERIFIED "):
+                    if identity is not None or started:
+                        raise ValueError("ambiguous runtime identity")
+                    identity = json.loads(line.split(" ", 1)[1])
+                    runs.append(identity)
+                    continue
+                if not line.lstrip().startswith("{"):
+                    yield line
+                    continue
+                row = json.loads(line)
+                if row.get("record") == "run_manifest":
+                    if not identity or (device != "cpu" and not row.get("explicit_stream")):
+                        raise ValueError("missing runtime verification or explicit stream")
+                    if any(type(item.get("public_required")) is not bool for item in row["required_selected"]):
+                        raise ValueError("missing public coverage declaration")
+                    started = True
+                    if len(runs) == 1:
+                        yield line
+                elif row.get("record") == "run_summary":
+                    if "public_invocations" not in row:
+                        raise ValueError("missing public coverage summary")
+                elif "case" in row:
+                    if row["build_expected_sdk"].get("runner_sha256") != identity.get("runner"):
+                        raise ValueError("loaded runner differs from linked client")
+                    if row["provider"] in ("", "policy_default", "aten." + row["case"].split("/")[0]):
+                        yield line
+            identity["transcript"] = transcript.hexdigest()
+
+    report = _observations(package, project(), device, library, sdk, nested)
+    report["runs"] = runs
+    require_identity(report)
+    return report
+
+
+def _observations(package, log, device, library, sdk, nested=None):
+    """Project individual observations. Not admissible as release evidence alone."""
     manifest = json.loads((package / "manifest.json").read_text())
     if manifest.get("device") != device or manifest.get("torch") != sdk:
         raise ValueError("candidate target or Torch version mismatch")
@@ -241,13 +317,16 @@ def main():
     parser.add_argument("--device", required=True)
     parser.add_argument("--torch", required=True)
     parser.add_argument("--sha256", required=True)
-    parser.add_argument("--joint", action="store_true", help="validate the complete multi-provider runner log")
+    parser.add_argument("--joint", action="store_true", help="complete joint validation is always enabled")
+    parser.add_argument("--additional-log", type=Path, action="append", default=[],
+                        help="additional complete client transcript for a split suite")
     parser.add_argument("--nested", type=Path, help="reviewed dispatcher symbol to affected contracts JSON")
     args = parser.parse_args()
-    with args.log.open() as log:
-        lines = joint_log(log, args.device, args.sha256) if args.joint else log
-        result = evaluate(args.package, lines, args.device, args.sha256, args.torch,
-                          json.loads(args.nested.read_text()) if args.nested else None)
+    with ExitStack() as files:
+        logs = [files.enter_context(path.open()) for path in (args.log, *args.additional_log)]
+        result = evaluate(args.package, logs[0], args.device, args.sha256, args.torch,
+                          json.loads(args.nested.read_text()) if args.nested else None,
+                          additional=logs[1:])
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True))
     failures = sum(map(len, result["failed_precision"].values()))
     print(len(result["qualified"]), "base contracts passed,", len(result["failed"]),

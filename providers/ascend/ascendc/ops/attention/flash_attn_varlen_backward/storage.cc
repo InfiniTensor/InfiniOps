@@ -56,10 +56,13 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::FlashAttnVarlenBackward> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (a.q.dtype() == DataType::kFloat16 && a.q.size(-1) <= 256 &&
-                        all_dense({&a.q, &a.k, &a.v, &a.cu_seqlens_q, &a.cu_seqlens_k,
+    if (auto status = active_domain(c); !status) return status;
+    if (a.q.dtype() != DataType::kFloat16) return Support::No("domain.dtype: q requires FP16");
+    if (a.q.size(-1) > 256) return Support::No("domain.shape: head width exceeds 256");
+    if (!all_dense({&a.q, &a.k, &a.v, &a.cu_seqlens_q, &a.cu_seqlens_k,
                                    &a.out, &a.softmax_lse, &a.grad_out, &a.dq, &a.dk, &a.dv}))
-        ? Support::Yes() : Support::No("AscendC FlashAttnVarlenBackward requires a supported Ascend910B2C binding");
+      return Support::No("domain.layout: requires dense tensor arguments");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     check(aclrtlaunch_infini_storage_flash_attn_varlen_backward(1, static_cast<aclrtStream>(c.stream),

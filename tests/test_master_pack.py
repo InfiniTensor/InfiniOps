@@ -100,6 +100,10 @@ class AdditionalATen(unittest.TestCase):
             evidence = dict(device="cpu", torch=target["torch"], unavailable=data["unavailable"],
                             package=checksum(out), failed={}, failed_precision={}, qualified={"mul_inplace": {}},
                             library="f"*64)
+            with self.assertRaisesRegex(ValueError, "missing verified runtime identity"):
+                generate.certify(out, evidence)
+            from qualification_fixture import verified_report
+            evidence = verified_report(evidence)
             with self.assertRaisesRegex(ValueError, "missing observations"):
                 generate.certify(out, evidence)
             (out / "boxed.h").write_text("")

@@ -23,9 +23,12 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::BatchNormInference> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (wide(a.out) && all_dense({&a.input, &a.mean, &a.variance, &a.out,
+    if (auto status = active_domain(c); !status) return status;
+    if (!wide(a.out)) return Support::No("domain.dtype: out must use FP64");
+    if (!all_dense({&a.input, &a.mean, &a.variance, &a.out,
                         a.scale ? &*a.scale : nullptr, a.bias ? &*a.bias : nullptr}))
-        ? Support::Yes() : Support::No("AscendC BatchNormInference requires a supported Ascend910B2C binding");
+      return Support::No("domain.layout: requires dense tensor arguments");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     int64_t spatial = 1;

@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
 SCRIPT = ROOT / "providers/common/aten/operators/provider_adapter.py"
 SPEC = importlib.util.spec_from_file_location("aten_adapter", SCRIPT)
 adapter = importlib.util.module_from_spec(SPEC)
@@ -108,6 +109,41 @@ class GeneratedATen(unittest.TestCase):
         self.assertIn("composite", ctx.missing["arithmetic/mul_scalar"])
         self.assertNotIn("gelu_backward_grad_input::call(", text)
         self.assertIn("!attrs.tanh_approximation", text)
+
+    def test_optional_dtype_profiles_are_atomic_and_scoped(self):
+        import probe_aten_types as probe
+
+        ctx = self._vendor_sdk("ascend", 11)
+        ctx.enabled = {"movement/copy", "conversion/cast", "creation/fill"}
+        ctx.selected = ctx.enabled.__contains__
+        self._typed_sdk()
+        self.assertNotIn("typed_exceptions", ctx.metadata)
+        ctx.run()
+        request = probe.plan(ROOT, ctx.device)
+        results = [dict(id=probe.digest(t), reason="" if t["types"][-1] in ("uint16", "float64")
+                        else "unavailable") for t in request["items"]]
+        for item, result in zip(request["items"], results):
+            if item["key"] == "conversion/cast" and "empty" in item["case"]["name"]:
+                result["reason"] = "insufficient evidence"
+        report = dict(device=ctx.device, torch="2.11.0+test", plan=probe.digest(request), results=results)
+        release = ctx.sdk / "version.py"
+        release.write_text('__version__ = "2.11.0+test"\n')
+        path = ctx.root / "probe.json"
+        path.write_text(json.dumps(report))
+        adapter.load_capabilities(ctx, path)
+        code = ctx.run()
+        self.assertIn(release, ctx.watched)
+        self.assertIn("!(args.input.dtype() == DataType::kFloat32 && args.out.dtype() == DataType::kUInt16)", code)
+        self.assertEqual(ctx.metadata["typed_exceptions"]["conversion/cast"], [("float32", "uint16")])
+        self.assertNotIn("!(args.out.dtype() == DataType::kUInt32)", code)
+        ctx.limits.write_text(json.dumps([dict(device="ascend", contract="conversion/cast",
+                                              exclude=["uint16"], reason="narrowed")]))
+        self.assertNotIn("!(args.input.dtype() == DataType::kFloat32 && args.out.dtype() == DataType::kUInt16)",
+                         ctx.run())
+        for change in (dict(device="metax"), dict(torch="2.11.0+other"), dict(plan="0"*64),
+                       dict(results=results[:-1]), dict(results=results[::-1])):
+            with self.assertRaises(ValueError):
+                probe.accepted(request, dict(report, **change), report["torch"])
 
     def test_precision_restrictions(self):
         ctx = self._vendor_sdk("cambricon", 12)

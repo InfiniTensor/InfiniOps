@@ -33,12 +33,12 @@ void launch_bang_gemm_storage(StorageGemm a, cnrtQueue_t queue) {
 namespace {
 struct Native final : Numeric<contracts::Gemm> {
   static Support supports(const Context &ctx, const Args &a, const Attrs &v) {
-    return eligible(ctx, a, v) ? Support::Yes() : Support::No("MLU Gemm exceeds device kernel domain");
-  }
-  static bool eligible(const Context &ctx, const Args &a, const Attrs &v) {
-    return domain(ctx, a, false) && a.a.dtype() == DataType::kFloat64 &&
-           (!a.a.size(v.trans_a.value_or(0) ? -2 : -1) ||
-            a.y.numel() <= (1u << 20) / a.a.size(v.trans_a.value_or(0) ? -2 : -1));
+    if (auto status = domain(ctx, a, false); !status) return status;
+    if (a.a.dtype() != DataType::kFloat64) return Support::No("domain.dtype: matrix a requires FP64");
+    const auto reduction = a.a.size(v.trans_a.value_or(0) ? -2 : -1);
+    if (reduction && a.y.numel() > (1u << 20) / reduction)
+      return Support::No("domain.shape: output elements times reduction width exceeds 2^20");
+    return Support::Yes();
   }
   void execute(const Context &ctx, const Args &a, const Attrs &v) override {
     if (!a.y.numel()) return;

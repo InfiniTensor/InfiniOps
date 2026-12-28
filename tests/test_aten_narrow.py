@@ -7,7 +7,8 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from aten_pack.narrow import narrow
-from aten_pack.qualify import certify, checksum, evaluate
+from aten_pack.qualify import certify, checksum, _observations
+from qualification_fixture import verified_report
 from generate_contracts import generate
 from runner_codegen import canonical_case_hash
 
@@ -49,7 +50,7 @@ class Narrow(unittest.TestCase):
                                  case_hash=canonical_case_hash(self.key, case),
                                  status="fail" if failed else status, reason="golden mismatch" if failed else "",
                                  build_expected_sdk=dict(sha256=sha), synchronized_call_us=[1, 2, 3]))
-        return evaluate(root, map(json.dumps, rows), "ascend", sha, "test")
+        return verified_report(_observations(root, map(json.dumps, rows), "ascend", sha, "test"))
 
     def test_rebuild_rechecks_the_reduced_dtype_domain(self):
         narrow(self.src, self.evidence, self.dst)

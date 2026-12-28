@@ -118,9 +118,13 @@ def main():
     parser.add_argument("--device", required=True)
     for opt in ("only", "exclude"):
         parser.add_argument("--" + opt, action="append", default=[])
+    parser.add_argument("--capabilities", type=Path)
     a = parser.parse_args()
     module, keys = load_adapter(a.adapter)
     ctx = Generation(a.adapter.parent, a.sdk, a.contracts, a.device, keys, a.only, a.exclude)
+    if a.capabilities:
+        ctx.watch(a.capabilities)
+        module.load_capabilities(ctx, a.capabilities)
     module.generate(ctx)
     publish(ctx, a.output, a.adapter)
 

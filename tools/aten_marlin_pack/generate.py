@@ -7,6 +7,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from aten_pack.identity import bind_target
 from aten_pack.qualify import certify
 from generate_contracts import read_contract
 from aten_marlin_pack.cases import cases
@@ -25,6 +26,7 @@ def generate(root, target):
     for part in ("providers", "include/marlin_pack", "contracts/functional", "suites/functional"):
         (root/part).mkdir(parents=True, exist_ok=False)
     shutil.copy(HERE/"provider-package.cmake", root)
+    bind_target(root, device, version)
     shutil.copy(HERE/"linear.cc", root/"providers")
     shutil.copy(HERE/"rules.h", root/"include/marlin_pack")
     shutil.copy(HERE.parent/"aten_pack/dense.h", root/"include/marlin_pack")

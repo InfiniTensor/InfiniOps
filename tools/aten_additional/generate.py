@@ -10,7 +10,8 @@ import torch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from aten_pack import positive
+from aten_pack.identity import bind_target
+from aten_pack import metadata, positive
 from aten_pack.generate import read_contract, write_json
 from aten_pack.qualify import certify
 from aten_additional import composition, fixtures, mutation, pairs, remaining
@@ -60,14 +61,7 @@ def generate(out, dispatch, *, section="standard", empty_outputs=(), profile=Non
     shutil.copy(HERE.parent / "aten_pack/dense.h", out / "include/mutation")
     shutil.copy(HERE.parent / "aten_pack/boxed.h", out)
     shutil.copy(HERE / "provider-package.cmake", out)
-    with (out / "provider-package.cmake").open("a") as config:
-        config.write(f"""
-file(STRINGS "${{INFINIOPS_ATEN_TORCH}}/version.py" _release REGEX "^__version__")
-string(REGEX REPLACE "^[^=]*= *['\\\"]([^'\\\"]+)['\\\"].*$" "\\\\1" _version "${{_release}}")
-if(NOT INFINIOPS_ATEN_DEVICE STREQUAL "{device}" OR NOT _version STREQUAL "{version}")
-  message(FATAL_ERROR "ATen package requires {device} and Torch {version}")
-endif()
-""")
+    bind_target(out, device, version)
     active, gaps, aliases, entries = {}, {}, {}, []
     reviewed = mutation.catalogue() if section in ("all", "standard", "complete", "combined") else {}
     blocked = {}
@@ -147,6 +141,7 @@ endif()
         except (ValueError, RuntimeError, NotImplementedError) as exc:
             gaps[name] = str(exc).splitlines()[0]
             continue
+        header = metadata.enhance(spec, suite, header, schema)
         path = out / f"contracts/functional/{name}.json"
         write_json(path, spec)
         read_contract(path)

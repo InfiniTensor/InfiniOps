@@ -95,3 +95,27 @@ python3 tests/test_aten_stream/run.py --device cuda:0 --library build-stream/lib
 直到该次设备执行完成。保留原始样本和中位数。数据构造、参考计算、输出回读和
 验算在计时区间外进行。单独报告临时内存的统计来源。变更计时入口、精度、同步方式
 或输出集合后，应重新建立同口径基线。
+
+## 可选的存储类型探测
+
+在生成模式中，默认保留宽无符号类型和私有后端 FP64 的保守限制。需要扩展支持时，
+从本次检出的契约、映射和测试生成探测计划。在目标 SDK 的空闲设备上单独执行，
+再把报告作为配置输入。下面以已通过可见性掩码隔离的单张 NVIDIA 卡为例。
+
+```sh
+python3 -B tools/probe_aten_types.py --output plan.json plan nvidia
+python3 -B tools/probe_aten_types.py --output capabilities.json run plan.json cuda:0
+```
+
+在原有 ATen 构建参数中追加
+`-DINFINIOPS_GENERATED_aten_CAPABILITIES="$PWD/capabilities.json"`。
+沐曦、海光使用各自的计划和 CUDA 兼容设备，昇腾、寒武纪分别使用 npu 和 mlu 设备。
+配置环境不需要导入 Torch。平台、完整发行版本、探测工具、计划内容或观测顺序发生
+变化时应重新探测。探测计划和结果保存在构建目录，不能跨 SDK 复用。
+
+探测在独立流上运行目标重载，检查调用方提供的输出地址、原始字节和两侧保护区。
+FP64 另用低位扰动和 CPU 双精度参考结果验证。私有后端要求相应重载有直接设备注册。
+同一契约下完全一致的有序参数类型组合须通过全部相关样本，才可作为候选参与
+原生测试。版本排除、精度与属性保护仍有优先权。未验证的组合继续拒绝。
+该报告仅用于生成候选，发布前仍须对实际编译的 SDK 运行显式流测试，同时验证
+公开入口和指定实现。详见[测试说明](../testing/README.md)。

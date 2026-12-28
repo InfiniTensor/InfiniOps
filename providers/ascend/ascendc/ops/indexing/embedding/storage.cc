@@ -19,8 +19,12 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::Embedding> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (!v.max_norm && a.input.dtype() == DataType::kUInt64 && all_dense({&a.input, &a.weight, &a.out}))
-        ? Support::Yes() : Support::No("AscendC Embedding requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (v.max_norm) return Support::No("domain.attribute: max_norm is unavailable");
+    if (a.input.dtype() != DataType::kUInt64) return Support::No("domain.dtype: input requires UINT64");
+    if (!all_dense({&a.input, &a.weight, &a.out}))
+      return Support::No("domain.layout: requires dense tensor arguments");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     check(aclrtlaunch_infini_storage_embedding(1, static_cast<aclrtStream>(c.stream),

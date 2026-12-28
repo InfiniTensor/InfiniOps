@@ -46,9 +46,15 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::TopKTopPSamplingFromLogits> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (wide(a.logits) && a.logits.size(1) <= 512 && dense(a.logits) && dense(a.out) &&
-                        a.top_p.dtype() == DataType::kFloat32 && (!a.indices || dense(*a.indices)))
-        ? Support::Yes() : Support::No("AscendC TopKTopPSamplingFromLogits requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (!wide(a.logits)) return Support::No("domain.dtype: logits must use FP64");
+    if (a.logits.size(1) > 512) return Support::No("domain.shape: logit width exceeds 512");
+    if (!dense(a.logits)) return Support::No("domain.layout: logits must be dense");
+    if (!dense(a.out)) return Support::No("domain.layout: out must be dense");
+    if (a.top_p.dtype() != DataType::kFloat32) return Support::No("domain.dtype: top_p requires FP32");
+    if (a.indices && !dense(*a.indices))
+      return Support::No("domain.layout: indices must be dense when provided");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     auto read_integer = [](const Tensor &t, std::size_t i) -> int64_t {

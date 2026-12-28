@@ -26,10 +26,7 @@ void launch_bang_relu_storage(StorageRelu a, cnrtQueue_t queue) {
 namespace {
 struct Native final : Numeric<contracts::Relu> {
   static Support supports(const Context &ctx, const Args &a, const Attrs &v) {
-    return eligible(ctx, a, v) ? Support::Yes() : Support::No("MLU Relu exceeds device kernel domain");
-  }
-  static bool eligible(const Context &ctx, const Args &a, const Attrs &v) {
-    return domain(ctx, a, false) && a.input.dtype() == DataType::kFloat64;
+    return fp64_input(ctx, a);
   }
   void execute(const Context &ctx, const Args &a, const Attrs &v) override {
     launch_bang_relu_storage({

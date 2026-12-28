@@ -20,10 +20,15 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::Mul> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (raw_storage(a.out) && all_dense({&a.input, &a.other, &a.out}) &&
-                        (a.input.numel() == 1 || a.input.numel() == a.out.numel()) &&
-                        (a.other.numel() == 1 || a.other.numel() == a.out.numel()))
-        ? Support::Yes() : Support::No("AscendC Mul requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (!raw_storage(a.out)) return Support::No("domain.dtype: out requires integer or FP64 storage");
+    if (!all_dense({&a.input, &a.other, &a.out}))
+      return Support::No("domain.layout: requires dense tensor arguments");
+    if (a.input.numel() != 1 && a.input.numel() != a.out.numel())
+      return Support::No("domain.shape: input requires scalar or elementwise broadcasting");
+    if (a.other.numel() != 1 && a.other.numel() != a.out.numel())
+      return Support::No("domain.shape: other requires scalar or elementwise broadcasting");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     check(aclrtlaunch_infini_storage_mul(1, static_cast<aclrtStream>(c.stream),

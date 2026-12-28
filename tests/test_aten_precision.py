@@ -42,16 +42,19 @@ class Precision(unittest.TestCase):
             trial, target = (Path(temp) / part for part in ("trial", "target"))
             generate(trial, **args)
             contract = "infini.square@1:Tensor.out/"
-            evidence = dict(device="cpu", torch=profile["torch"], library="test", package=checksum(trial),
+            evidence = dict(device="cpu", torch=profile["torch"], library="a"*64, package=checksum(trial),
                             qualified={"square": {"cases": {contract + "dense": [1., 2., 3.],
                                       contract + "alternate": [1., 2., 3.],
                                       contract + "dense_float16": [1., 2., 3.]}}}, failed={},
                             failed_precision={"square": {"bfloat16": "unsupported"}})
+            from qualification_fixture import verified_report
+            evidence = verified_report(evidence)
             generate(target, **args, evidence=evidence)
             suite = json.loads((target / "suites/functional/square.json").read_text())
             spec = json.loads((target / "contracts/functional/square.json").read_text())
             self.assertEqual([c["name"] for c in suite["cases"]],
-                             ["dense", "overlapping_destination", "alternate", "dense_float16"])
+                             ["dense", "overlapping_destination", "alternate", "dense_float16",
+                              "reject_out0_shape", "reject_out0_dtype"])
             self.assertEqual(spec["dtypes"], ["float16", "float32"])
             self.assertIn("ATen package requires cpu", (trial / "provider-package.cmake").read_text())
             evidence["failed_precision"]["square"]["float16"] = "unsupported"
@@ -59,10 +62,57 @@ class Precision(unittest.TestCase):
             minimal = Path(temp) / "minimal"
             generate(minimal, **args, evidence=evidence)
             remaining = json.loads((minimal / "suites/functional/square.json").read_text())
-            self.assertEqual(remaining["cases"], suite["cases"][:3])
+            self.assertEqual(remaining["cases"], suite["cases"][:3] + suite["cases"][4:])
             evidence["failed_precision"].clear()
             with self.assertRaisesRegex(ValueError, "inconsistent precision evidence"):
                 generate(Path(temp) / "bad", **args, evidence=evidence)
+
+    def test_distinct_capture_inputs_are_retained(self):
+        from aten_pack.generate import generate
+        from aten_pack.samples import merge
+
+        fn = torch.ops.aten.square.default
+        schema = str(fn._schema)
+        profile = dict(device="cpu", torch=str(torch.__version__), registrations={schema: ["CPU"]})
+        with tempfile.TemporaryDirectory() as temp:
+            paths = []
+            for i, size in enumerate((2, 5)):
+                x = torch.arange(size, dtype=torch.float32)
+                item = fixtures._encode([[[x], {}], fn(x)])
+                path = Path(temp) / str(i)
+                path.write_text(json.dumps({schema: [item]}))
+                paths.append(path)
+            captures, sources = merge(paths)
+            trial = Path(temp) / "trial"
+            generate(trial, captures, profile, mode="forward", sources=sources, include={"square"})
+            suite = json.loads((trial / "suites/functional/square.json").read_text())
+            report = json.loads((trial / "captures.json").read_text())
+            names = set(report["replay"]["square"].values())
+            shapes = [c["input_self"]["shape"] for c in suite["cases"] if c["name"] in names]
+            self.assertEqual(sorted(shapes), [[2], [5]])
+
+    def test_stale_generated_rule_and_missing_probe_are_findings(self):
+        from aten_pack.generate import generate
+        from check_generated_packages import audit
+
+        fn = torch.ops.aten.argmin.default
+        schema = str(fn._schema)
+        profile = dict(device="cpu", torch=str(torch.__version__), registrations={schema: ["CPU"]})
+        x = torch.arange(6, dtype=torch.float32).reshape(2, 3)
+        item = fixtures._encode([[[x, 1], {}], fn(x, 1)])
+        with tempfile.TemporaryDirectory() as temp:
+            trial = Path(temp) / "trial"
+            generate(trial, {schema: [item]}, profile, mode="forward", include={"argmin"})
+            self.assertEqual(audit([trial])["with_findings"], 0)
+            header = trial / "include/aten_pack/argmin.h"
+            header.write_text(header.read_text().replace("DataType::kInt64", "DataType::kFloat32"))
+            path = trial / "suites/functional/argmin.json"
+            suite = json.loads(path.read_text())
+            suite["cases"] = [c for c in suite["cases"] if c["name"] != "reject_axis"]
+            path.write_text(json.dumps(suite))
+            findings = audit([trial])["packages"][0]["checks"][0]["findings"]
+            self.assertIn("stale functional metadata checks: argmin", findings)
+            self.assertIn("missing semantic rejection: argmin/reject_axis", findings)
 
     def test_reference_recomputed_after_rounding(self):
         status, spec, cases = self.fixture(torch.ops.aten.sub.Tensor,

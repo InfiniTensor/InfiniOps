@@ -276,10 +276,12 @@ const Registry& global_registry() {
     r->add(std::move(observed)); reject.id="reject";
     reject.supports=[](const Context&,const contracts::Add::Args& args,const contracts::Add::Attrs&) {
       if (std::getenv("RUNNER_TEST_REJECT_ALL") || args.input.ndim() != 2 || args.input.size(0) != 2 || args.other.ndim() != 1)
-        return Support::No("test domain rejection");
+        return Support::No("domain.shape: test domain rejection");
       return Support::Yes();
     };
-    r->add(std::move(reject)); r->set_default<contracts::Add>("cpu.native.add"); r->freeze(); return r; }();
+    r->add(std::move(reject));
+    if (!std::getenv("RUNNER_TEST_EXPLICIT_ONLY")) r->set_default<contracts::Add>("cpu.native.add");
+    r->freeze(); return r; }();
   return *registry;
 }}
 void infiniops_adapt_test_cases(std::vector<infini::ops::testing::SuiteCase>& cases) {
@@ -301,6 +303,13 @@ void infiniops_adapt_test_cases(std::vector<infini::ops::testing::SuiteCase>& ca
   portable.id = "absent-on-origin";
   portable.source_device = "cpu";
   cases.push_back(portable);
+ }
+ if(std::getenv("RUNNER_TEST_PUBLIC_MISS")) {
+  auto original = cases.front().invoke;
+  cases.front().invoke=[original](const auto& registry, auto& session, const auto& options) {
+    if (options.functional_default) throw infini::ops::testing::NotQualified("public miss");
+    original(registry, session, options);
+  };
  }
  if(std::getenv("RUNNER_TEST_MISMATCH_ID")) {
   cases[0].invoke=[](const auto&, auto& session, const auto&) { session.record_provider("another"); };
@@ -403,6 +412,28 @@ std::vector<infini::ops::testing::RunnerDescriptor> infiniops_test_runners() {
                     if not args:
                         self.assertIn('"status":"not_qualified"', result.stdout)
                         self.assertEqual({r["entry"] for r in reports}, {"provider", "functional_default"})
+            strict = subprocess.run([str(executable), "--require-public", "--public-dtype-probes"],
+                                    env={**os.environ, "RUNNER_TEST_DTYPE": "1"},
+                                    capture_output=True, text=True)
+            self.assertEqual(strict.returncode, 0, strict.stdout + strict.stderr)
+            rows = [json.loads(line) for line in strict.stdout.splitlines() if line.startswith("{")]
+            self.assertTrue(all(case["public_required"] for case in rows[0]["required_selected"]))
+            self.assertEqual(rows[-1]["public_invocations"], sum(
+                row.get("entry") == "functional_default" and row["status"] in ("pass", "expected_rejection")
+                for row in rows))
+            misses = [r for r in rows if r.get("status") == "not_qualified"]
+            self.assertTrue(all(r["phase"] == "qualification" for r in misses))
+            self.assertTrue(any(r["entry"] == "functional_default" and r["case"] == "unsupported_dtype"
+                                and r["reason_code"] == "default_domain" for r in misses))
+            self.assertTrue(any(r["reason_code"] == "domain.shape" and r["bindings"]
+                                and r["bindings"][0]["name"] == "input" for r in misses))
+            for variable, flags in [("RUNNER_TEST_PUBLIC_MISS", []),
+                                    ("RUNNER_TEST_EXPLICIT_ONLY", ["--require-public"])]:
+                result = subprocess.run([str(executable), *flags],
+                                        env={**os.environ, variable: "1"}, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+                self.assertIn("required_public_not_executed", result.stderr)
+                self.assertNotIn("DEVELOPMENT_PASS", result.stdout)
             profile = subprocess.run([str(executable), "--profile-native", "--provider", "cpu.native.add"],
                                      capture_output=True, text=True)
             self.assertEqual(profile.returncode, 0, profile.stdout + profile.stderr)

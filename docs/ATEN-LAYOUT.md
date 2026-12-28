@@ -91,3 +91,7 @@ The sparse dispatcher inventory is independent from dense registrations.
 The generator requires matching signatures and a target-specific allocation key.
 An older inventory without layout information produces only eligible dense
 conversions and matrix operations. Probe private oneDNN capabilities locally.
+
+For qualification, follow the [common build and runtime protocol](ATEN-FUNCTIONAL-PACK.md).
+Call `verify_loaded` inside the Linux host after loading both images, collect
+both timing paths and retain the entire transcript including the identity line.

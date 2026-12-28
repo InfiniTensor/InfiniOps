@@ -25,10 +25,15 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::FlashAttnVarlenFunc> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (a.q.dtype() == DataType::kFloat32 && a.q.size(-1) <= 256 &&
-                        !a.alibi_slopes && !a.softmax_lse && !a.block_table &&
-                        all_dense({&a.q, &a.k, &a.v, &a.out, &a.cu_seqlens_q, &a.cu_seqlens_k}))
-        ? Support::Yes() : Support::No("AscendC FlashAttnVarlenFunc requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (a.q.dtype() != DataType::kFloat32) return Support::No("domain.dtype: q requires FP32");
+    if (a.q.size(-1) > 256) return Support::No("domain.shape: head width exceeds 256");
+    if (a.alibi_slopes) return Support::No("domain.optional: alibi_slopes must be absent");
+    if (a.softmax_lse) return Support::No("domain.optional: softmax_lse must be absent");
+    if (a.block_table) return Support::No("domain.optional: block_table must be absent");
+    if (!all_dense({&a.q, &a.k, &a.v, &a.out, &a.cu_seqlens_q, &a.cu_seqlens_k}))
+      return Support::No("domain.layout: requires dense tensor arguments");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     check(aclrtlaunch_infini_storage_flash_attn_varlen_func(1, static_cast<aclrtStream>(c.stream),
