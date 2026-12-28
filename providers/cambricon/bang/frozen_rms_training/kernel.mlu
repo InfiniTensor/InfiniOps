@@ -1,0 +1,110 @@
+#include "kernel.h"
+#include <bang.h>
+#include <stdexcept>
+
+namespace infini::ops::cambricon::frozen {
+namespace {
+using BF = __bang_bfloat16;
+
+template<Stage stage, int width, int batch>
+__mlu_global__ void matrix(Rows a) {
+  constexpr int lanes = width * batch;
+  __nram__ BF buf[lanes];
+  __nram__ float x[lanes], p[lanes], tmp[lanes], w[width], inv[batch], dr[batch];
+  if constexpr (stage != Square) {
+    __memcpy(buf, a.w, width * sizeof(BF), GDRAM2NRAM);
+    __bang_bfloat162float(w, buf, width);
+  }
+  for (int start = taskId * batch; start < a.count; start += taskDim * batch) {
+    const int k = a.count - start < batch ? a.count - start : batch;
+    const int n = k * width, off = start * width;
+    __memcpy(buf, a.x + off, n * sizeof(BF), GDRAM2NRAM);
+    __bang_bfloat162float(x, buf, n);
+    if constexpr (stage == Square) {
+      __bang_mul(tmp, x, x, n);
+      __memcpy(a.matrix + off, tmp, n * sizeof(float), NRAM2GDRAM);
+    } else {
+      if constexpr (stage != Products)
+        __memcpy(inv, a.r + start, k * sizeof(float), GDRAM2NRAM);
+      if constexpr (stage == Output) {
+        for (int j = 0; j < k; ++j)
+          __bang_mul_scalar(tmp + j * width, x + j * width, inv[j], width);
+        // STD rounds the normalized value before applying the frozen scale.
+        __bang_float2bfloat16_rn(buf, tmp, n);
+        __bang_bfloat162float(tmp, buf, n);
+        __bang_cycle_mul(p, tmp, w, n, width);
+      } else {
+        __memcpy(buf, a.dy + off, n * sizeof(BF), GDRAM2NRAM);
+        __bang_bfloat162float(tmp, buf, n);
+        __bang_cycle_mul(p, tmp, w, n, width);
+        __bang_float2bfloat16_rn(buf, p, n);
+        __bang_bfloat162float(p, buf, n);
+        if constexpr (stage == Products) {
+          __bang_mul(tmp, p, x, n);
+          __memcpy(a.matrix + off, tmp, n * sizeof(float), NRAM2GDRAM);
+        } else {
+          __memcpy(dr, a.dr + start, k * sizeof(float), GDRAM2NRAM);
+          __bang_mul_scalar(tmp, x, 2.f, n);
+          for (int j = 0; j < k; ++j) {
+            const float r = inv[j];
+            const float q = ((dr[j] * -0.5f) * ((r * r) * r)) * (1.f / width);
+            __bang_mul_scalar(p + j * width, p + j * width, r, width);
+            __bang_mul_scalar(tmp + j * width, tmp + j * width, q, width);
+          }
+          __bang_add(p, p, tmp, n);
+        }
+      }
+      if constexpr (stage == Output || stage == Gradients) {
+        __bang_float2bfloat16_rn(buf, p, n);
+        __memcpy(a.out + off, buf, n * sizeof(BF), NRAM2GDRAM);
+      }
+    }
+  }
+}
+
+// Pad only in NRAM. Never copy the final partial tile past the row vector.
+__mlu_global__ void scale_rows(Rows a, float factor, float eps, float *scaled, float *ones) {
+  constexpr int tile = 2048;
+  __nram__ float v[tile];
+  for (int start = taskId * tile; start < a.count; start += taskDim * tile) {
+    const int k = a.count - start < tile ? a.count - start : tile;
+    const int n = (k + 63) / 64 * 64;
+    __bang_write_value(v, n, 0.f);
+    __memcpy(v, a.dr + start, k * sizeof(float), GDRAM2NRAM);
+    __bang_mul_scalar(v, v, factor, n);
+    __bang_add_scalar(v, v, eps, n);
+    __memcpy(scaled + start, v, k * sizeof(float), NRAM2GDRAM);
+    __bang_write_value(v, n, 1.f);
+    __memcpy(ones + start, v, k * sizeof(float), NRAM2GDRAM);
+  }
+}
+void check() {
+  if (cnrtGetLastError() != cnrtSuccess)
+    throw std::runtime_error("frozen RMSNorm submission failed");
+}
+template<Stage stage> void launch(cnrtQueue_t queue, Rows a) {
+  const cnrtDim3_t grid{32, 1, 1};
+  if (a.width == wide)
+    matrix<stage, wide, 2><<<grid, cnrtFuncTypeBlock, queue>>>(a);
+  else
+    matrix<stage, narrow, 32><<<grid, cnrtFuncTypeBlock, queue>>>(a);
+}
+} // namespace
+
+void submit(cnrtQueue_t q, Rows a, Stage stage) {
+  check();
+  switch (stage) {
+    case Square: launch<Square>(q, a); break;
+    case Output: launch<Output>(q, a); break;
+    case Products: launch<Products>(q, a); break;
+    case Gradients: launch<Gradients>(q, a); break;
+  }
+  check();
+}
+void scale(cnrtQueue_t q, Rows a, float eps, float *scaled, float *ones) {
+  const cnrtDim3_t grid{32, 1, 1};
+  check();
+  scale_rows<<<grid, cnrtFuncTypeBlock, q>>>(a, 1.f / float(a.width), eps, scaled, ones);
+  check();
+}
+} // namespace infini::ops::cambricon::frozen

@@ -1,0 +1,35 @@
+{
+  "contract": "infini.frozen_rms_norm@1:Tensor.out",
+  "component": {
+    "format": "tensor_cases"
+  },
+  "cases": [
+    {
+      "name": "round_before_weight",
+      "attributes": {"eps": 8},
+      "x": {"shape": [1, 128], "dtype": "bfloat16", "values": {"count": 128, "fill": 1, "updates": []}},
+      "w": {"shape": [128], "dtype": "bfloat16", "values": {"count": 128, "fill": 1.015625, "updates": []}},
+      "y": {"shape": [1, 128], "dtype": "bfloat16", "values": {"count": 128, "fill": -9, "updates": []}, "expected": {"count": 128, "fill": 0.33984375, "updates": []}, "atol": 0},
+      "r": {"shape": [1], "dtype": "float32", "values": {"count": 1, "fill": -9, "updates": []}, "expected": {"count": 1, "fill": 0.3333333432674408, "updates": []}, "atol": 0}
+    },
+    {
+      "name": "standard_scale",
+      "attributes": {"eps": 3},
+      "x": {"shape": [1, 4096], "dtype": "bfloat16", "values": {"count": 4096, "fill": 1, "updates": []}},
+      "w": {"shape": [4096], "dtype": "bfloat16", "values": {"count": 4096, "fill": 1, "updates": []}},
+      "y": {"shape": [1, 4096], "dtype": "bfloat16", "values": {"count": 4096, "fill": -9, "updates": []}, "expected": {"count": 4096, "fill": 0.5, "updates": []}, "atol": 0},
+      "r": {"shape": [1], "dtype": "float32", "values": {"count": 1, "fill": -9, "updates": []}, "expected": {"count": 1, "fill": 0.5, "updates": []}, "atol": 0}
+    }
+  ],
+  "shared_cases": [
+    {
+      "name": "reject_zero_eps",
+      "attributes": {"eps": 0},
+      "x": {"shape": [1, 128], "dtype": "bfloat16", "values": {"count": 128, "fill": 1, "updates": []}},
+      "w": {"shape": [128], "dtype": "bfloat16", "values": {"count": 128, "fill": 1, "updates": []}},
+      "y": {"shape": [1, 128], "dtype": "bfloat16", "values": {"count": 128, "fill": -9, "updates": []}, "expected": {"count": 128, "fill": -9, "updates": []}, "atol": 0},
+      "r": {"shape": [1], "dtype": "float32", "values": {"count": 1, "fill": -9, "updates": []}, "expected": {"count": 1, "fill": -9, "updates": []}, "atol": 0},
+      "expect_reject": "contract"
+    }
+  ]
+}
