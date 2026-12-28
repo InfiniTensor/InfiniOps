@@ -45,6 +45,7 @@ target_include_directories(infiniops_build_settings INTERFACE
   "${CMAKE_CURRENT_SOURCE_DIR}/include" "${_generated}/include")
 target_link_libraries(infiniops_build_settings INTERFACE InfiniRT::infinirt Threads::Threads)
 include(cmake/ProviderPackages.cmake)
+include(cmake/GeneratedProviders.cmake)
 infiniops_load_product_adapters()
 include(cmake/ContractProfiles.cmake)
 include(cmake/DiscoverPackages.cmake)

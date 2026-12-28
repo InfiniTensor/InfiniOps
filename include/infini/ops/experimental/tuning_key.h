@@ -81,6 +81,11 @@ public:
 
   void append(bool value) { artifact_detail::append_integer(bytes_, value, 1); }
 
+  void append(const std::string &value) {
+    artifact_detail::append_integer(bytes_, value.size(), 8);
+    bytes_.append(value);
+  }
+
   template <class T, std::enable_if_t<std::is_integral_v<T>, int> = 0>
   void append(T value) {
     static_assert(sizeof(T) <= 8);

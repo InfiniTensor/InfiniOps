@@ -1,0 +1,203 @@
+{
+  "bitwise_and_inplace": {
+    "aliases": [],
+    "schema": "aten::bitwise_and_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)"
+  },
+  "bitwise_and_scalar_inplace": {
+    "aliases": [],
+    "schema": "aten::bitwise_and_.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)"
+  },
+  "bitwise_left_shift_inplace": {
+    "aliases": [],
+    "schema": "aten::bitwise_left_shift_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)"
+  },
+  "bitwise_left_shift_scalar_inplace": {
+    "aliases": [],
+    "schema": "aten::bitwise_left_shift_.Tensor_Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)"
+  },
+  "bitwise_or_inplace": {
+    "aliases": [],
+    "schema": "aten::bitwise_or_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)"
+  },
+  "bitwise_or_scalar_inplace": {
+    "aliases": [],
+    "schema": "aten::bitwise_or_.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)"
+  },
+  "bitwise_right_shift_inplace": {
+    "aliases": [],
+    "schema": "aten::bitwise_right_shift_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)"
+  },
+  "bitwise_right_shift_scalar_inplace": {
+    "aliases": [],
+    "schema": "aten::bitwise_right_shift_.Tensor_Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)"
+  },
+  "bitwise_xor_inplace": {
+    "aliases": [],
+    "schema": "aten::bitwise_xor_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)"
+  },
+  "bitwise_xor_scalar_inplace": {
+    "aliases": [],
+    "schema": "aten::bitwise_xor_.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)"
+  },
+  "clamp_max_inplace": {
+    "aliases": [],
+    "schema": "aten::clamp_max_.Tensor(Tensor(a!) self, Tensor max) -> Tensor(a!)"
+  },
+  "clamp_min_inplace": {
+    "aliases": [],
+    "schema": "aten::clamp_min_.Tensor(Tensor(a!) self, Tensor min) -> Tensor(a!)"
+  },
+  "copysign_inplace": {
+    "aliases": [],
+    "schema": "aten::copysign_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)"
+  },
+  "copysign_scalar_inplace": {
+    "aliases": [],
+    "schema": "aten::copysign_.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)"
+  },
+  "div_inplace": {
+    "aliases": [
+      "aten::divide_.Tensor",
+      "aten::true_divide_.Tensor"
+    ],
+    "schema": "aten::div_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)"
+  },
+  "div_rounding_inplace": {
+    "aliases": [
+      "aten::divide_.Tensor_mode"
+    ],
+    "schema": "aten::div_.Tensor_mode(Tensor(a!) self, Tensor other, *, str? rounding_mode) -> Tensor(a!)"
+  },
+  "eq_inplace": {
+    "aliases": [],
+    "schema": "aten::eq_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)"
+  },
+  "eq_scalar_inplace": {
+    "aliases": [],
+    "schema": "aten::eq_.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)"
+  },
+  "float_power_inplace": {
+    "aliases": [],
+    "schema": "aten::float_power_.Tensor(Tensor(a!) self, Tensor exponent) -> Tensor(a!)"
+  },
+  "float_power_scalar_inplace": {
+    "aliases": [],
+    "schema": "aten::float_power_.Scalar(Tensor(a!) self, Scalar exponent) -> Tensor(a!)"
+  },
+  "floor_divide_inplace": {
+    "aliases": [],
+    "schema": "aten::floor_divide_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)"
+  },
+  "fmod_inplace": {
+    "aliases": [],
+    "schema": "aten::fmod_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)"
+  },
+  "fmod_scalar_inplace": {
+    "aliases": [],
+    "schema": "aten::fmod_.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)"
+  },
+  "ge_inplace": {
+    "aliases": [
+      "aten::greater_equal_.Tensor"
+    ],
+    "schema": "aten::ge_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)"
+  },
+  "ge_scalar_inplace": {
+    "aliases": [
+      "aten::greater_equal_.Scalar"
+    ],
+    "schema": "aten::ge_.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)"
+  },
+  "gt_inplace": {
+    "aliases": [
+      "aten::greater_.Tensor"
+    ],
+    "schema": "aten::gt_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)"
+  },
+  "gt_scalar_inplace": {
+    "aliases": [
+      "aten::greater_.Scalar"
+    ],
+    "schema": "aten::gt_.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)"
+  },
+  "le_inplace": {
+    "aliases": [
+      "aten::less_equal_.Tensor"
+    ],
+    "schema": "aten::le_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)"
+  },
+  "le_scalar_inplace": {
+    "aliases": [
+      "aten::less_equal_.Scalar"
+    ],
+    "schema": "aten::le_.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)"
+  },
+  "lerp_inplace": {
+    "aliases": [],
+    "schema": "aten::lerp_.Tensor(Tensor(a!) self, Tensor end, Tensor weight) -> Tensor(a!)"
+  },
+  "lerp_scalar_inplace": {
+    "aliases": [],
+    "schema": "aten::lerp_.Scalar(Tensor(a!) self, Tensor end, Scalar weight) -> Tensor(a!)"
+  },
+  "lt_inplace": {
+    "aliases": [
+      "aten::less_.Tensor"
+    ],
+    "schema": "aten::lt_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)"
+  },
+  "lt_scalar_inplace": {
+    "aliases": [
+      "aten::less_.Scalar"
+    ],
+    "schema": "aten::lt_.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)"
+  },
+  "mul_inplace": {
+    "aliases": [
+      "aten::multiply_.Tensor"
+    ],
+    "schema": "aten::mul_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)"
+  },
+  "ne_inplace": {
+    "aliases": [
+      "aten::not_equal_.Tensor"
+    ],
+    "schema": "aten::ne_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)"
+  },
+  "ne_scalar_inplace": {
+    "aliases": [
+      "aten::not_equal_.Scalar"
+    ],
+    "schema": "aten::ne_.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)"
+  },
+  "pow_inplace": {
+    "aliases": [],
+    "schema": "aten::pow_.Tensor(Tensor(a!) self, Tensor exponent) -> Tensor(a!)"
+  },
+  "pow_scalar_inplace": {
+    "aliases": [],
+    "schema": "aten::pow_.Scalar(Tensor(a!) self, Scalar exponent) -> Tensor(a!)"
+  },
+  "remainder_inplace": {
+    "aliases": [],
+    "schema": "aten::remainder_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)"
+  },
+  "remainder_scalar_inplace": {
+    "aliases": [],
+    "schema": "aten::remainder_.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)"
+  },
+  "sub_inplace": {
+    "aliases": [
+      "aten::subtract_.Tensor"
+    ],
+    "schema": "aten::sub_.Tensor(Tensor(a!) self, Tensor other, *, Scalar alpha=1) -> Tensor(a!)"
+  },
+  "xlogy_inplace": {
+    "aliases": [],
+    "schema": "aten::xlogy_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)"
+  },
+  "xlogy_scalar_inplace": {
+    "aliases": [],
+    "schema": "aten::xlogy_.Scalar_Other(Tensor(a!) self, Scalar other) -> Tensor(a!)"
+  }
+}

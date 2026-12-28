@@ -1,5 +1,6 @@
 #pragma once
 
+#include <infini/ops/detail/device_properties.h>
 #include <infini/ops/runtime.h>
 #include <cuda_runtime.h>
 
@@ -39,10 +40,10 @@ inline Support qualify_add(const Context &context, const Tensor &input,
     return Support::No("Hygon Add exceeds the native index range");
 
   int current = -1;
-  cudaDeviceProp properties{};
+  device_properties::LaunchLimits<cudaDeviceProp> properties{};
   if (cudaGetDevice(&current) != cudaSuccess ||
       current != context.device.index() ||
-      cudaGetDeviceProperties(&properties, current) != cudaSuccess ||
+      !device_properties::read(properties, current, cudaGetDeviceProperties, cudaSuccess) ||
       properties.maxThreadsPerBlock < 128 || properties.maxGridSize[0] <= 0)
     return Support::No("Hygon Add requires its owning device");
 

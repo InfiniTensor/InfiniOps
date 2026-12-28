@@ -1,3 +1,4 @@
+#include <infini/ops/detail/device_properties.h>
 #include <infini/ops/contracts/resize_bilinear2d.h>
 
 #include "submission.h"
@@ -46,8 +47,8 @@ bool supports(const Tensor &input, const Tensor &out, std::int64_t height, std::
       input.size(0) != out.size(0) || input.size(1) != out.size(1))
     return false;
   if (dtype == DataType::kBFloat16) {
-    cudaDeviceProp property{};
-    if (cudaGetDeviceProperties(&property, input.device().index()) != cudaSuccess || property.major < 8)
+    device_properties::Architecture<cudaDeviceProp> property{};
+    if (!device_properties::read(property, input.device().index(), cudaGetDeviceProperties, cudaSuccess) || property.major < 8)
       return false;
   }
   constexpr auto spatial_limit = static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max());

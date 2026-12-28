@@ -47,13 +47,14 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
   try {
     RunnerOptions options;
     bool keep_going = false, native_only = false, profile = false;
-    bool require_stream = false;
+    bool require_stream = false, profile_functional = false;
     std::size_t failures = 0;
     bool include_registered = false, list_providers = false, dtype_coverage = false;
     for (int i = 1; i < argc; ++i) {
       std::string arg = argv[i];
       if (arg == "--require-explicit-stream") { require_stream = true; continue; }
       if (arg == "--check-contracts") { options.contracts_only = true; continue; }
+      if (arg == "--profile-functional") { profile_functional = true; continue; }
       if (arg == "--profile-native") { profile = native_only = true; continue; }
       if (arg == "--native-only") { native_only = true; continue; }
       if (arg == "--keep-going") { keep_going = true; continue; }
@@ -81,6 +82,9 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
     const auto runner = std::find_if(runners.begin(), runners.end(), [&](const auto &r) { return r.device == options.device; });
     if (runner == runners.end()) throw std::runtime_error("runner_not_compiled: " + options.device);
     const auto &registry = local_registry ? *local_registry : sdk::global_registry();
+    if (profile_functional && (list_providers || options.contracts_only ||
+                               options.explicit_provider || local_registry))
+      throw std::invalid_argument("--profile-functional requires the global default execution path");
     if (profile && (list_providers || options.contracts_only))
       throw std::invalid_argument("--profile-native requires test execution");
     if (native_only) {
@@ -225,17 +229,18 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
         try {
           entry.invoke(registry, *session, invocation);
           session->finish();
-          if (profile && !policy.empty() && !entry.rejection) {
+          const bool direct = profile_functional && invocation.functional_default;
+          if (!entry.rejection && (direct || (profile && !policy.empty()))) {
             // Recreate storage and verify results for every sample, including
             // in-place inputs, RNG state and accumulator storage.
-            invocation.explicit_provider = true;
-            timing = ",\"synchronized_call_us\":[";
+            invocation.explicit_provider = !direct;
+            timing = direct ? ",\"synchronized_functional_us\":[" : ",\"synchronized_call_us\":[";
             for (int i = 0; i < 7; ++i) {
               double elapsed = -1;
               invocation.elapsed_us = &elapsed;
               entry.invoke(registry, *session, invocation);
               session->finish();
-              if (session->provider_id() != policy || elapsed < 0)
+              if (session->provider_id() != (direct ? "policy_default" : policy) || elapsed < 0)
                 throw std::runtime_error("invalid timed provider invocation");
               if (i) timing += ",";
               timing += std::to_string(elapsed);

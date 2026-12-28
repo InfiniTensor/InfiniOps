@@ -1,3 +1,4 @@
+#include <infini/ops/detail/device_properties.h>
 #include <infini/ops/contracts/mul.h>
 #include "native/cuda/hygon/caster.cuh"
 #include "native/cuda/hygon/runtime_.h"
@@ -40,9 +41,9 @@ Support supports(const Context &c,const Contract::Args &a,const Contract::Attrs 
     return Support::No("Hygon Mul high-rank strided or broadcast metadata is unsupported");
   auto count=a.out.numel();
   constexpr auto limit=std::uint64_t{1}+std::numeric_limits<std::uint32_t>::max();
-  int current=-1;cudaDeviceProp props{};
+  int current=-1;device_properties::LaunchLimits<cudaDeviceProp> props{};
   if(cudaGetDevice(&current)!=cudaSuccess || current!=c.device.index() ||
-     cudaGetDeviceProperties(&props,current)!=cudaSuccess)
+     !device_properties::read(props, current, cudaGetDeviceProperties, cudaSuccess))
     return Support::No("Hygon Mul device query failed");
   auto block=RuntimeUtils<device>::GetOptimalBlockSize();
   if(block<=0 || props.maxThreadsPerBlock<block || props.maxGridSize[0]<=0 || count>limit ||

@@ -1,0 +1,41 @@
+# Optional project include for ABI-compatible host-only provider packages.
+# Only used with -DCMAKE_PROJECT_InfiniOps_INCLUDE=/.../select.cmake.
+include_guard(DIRECTORY)
+if(CMAKE_VERSION VERSION_LESS 3.19 OR NOT CMAKE_GENERATOR MATCHES "^(Ninja|Unix Makefiles)")
+  message(FATAL_ERROR "Host compiler selection requires CMake 3.19+ and Ninja or Unix Makefiles")
+endif()
+
+function(_infiniops_select_host_compiler)
+  if(NOT INFINIOPS_HOST_PACKAGES OR NOT IS_ABSOLUTE "${INFINIOPS_HOST_CXX}" OR
+      NOT EXISTS "${INFINIOPS_HOST_CXX}" OR IS_DIRECTORY "${INFINIOPS_HOST_CXX}")
+    message(FATAL_ERROR "Specify INFINIOPS_HOST_PACKAGES and an absolute INFINIOPS_HOST_CXX")
+  endif()
+  execute_process(COMMAND "${INFINIOPS_HOST_CXX}" --version RESULT_VARIABLE _status
+    OUTPUT_VARIABLE _version OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(NOT _status STREQUAL "0")
+    message(FATAL_ERROR "Cannot execute ${INFINIOPS_HOST_CXX}")
+  endif()
+  string(REGEX MATCH "^[^\n]+" _version "${_version}")
+  foreach(_name IN LISTS INFINIOPS_HOST_PACKAGES)
+    set(_pkg "infiniops_package_${_name}")
+    if(NOT _name MATCHES "^[A-Za-z][A-Za-z0-9_]*$" OR NOT TARGET "${_pkg}")
+      message(FATAL_ERROR "Unknown host provider package '${_name}'")
+    endif()
+    get_target_property(_prior "${_pkg}" CXX_COMPILER_LAUNCHER)
+    get_target_property(_cuda "${_pkg}" INFINIOPS_USES_CMAKE_CUDA)
+    get_target_property(_sources "${_pkg}" SOURCES)
+    if(_prior OR _cuda)
+      message(FATAL_ERROR "Package ${_name} uses a launcher or device toolchain")
+    endif()
+    foreach(_source IN LISTS _sources)
+      if(NOT _source MATCHES "[.](cc|cpp|cxx)$")
+        message(FATAL_ERROR "Expected ordinary host C++ sources in ${_name}, got ${_source}")
+      endif()
+    endforeach()
+    message(STATUS "Host provider ${_name} uses ${INFINIOPS_HOST_CXX} (${_version})")
+    set_property(TARGET "${_pkg}" PROPERTY CXX_COMPILER_LAUNCHER
+      "${Python3_EXECUTABLE};${CMAKE_CURRENT_FUNCTION_LIST_DIR}/launch.py;${INFINIOPS_HOST_CXX}")
+  endforeach()
+endfunction()
+
+cmake_language(DEFER CALL _infiniops_select_host_compiler)

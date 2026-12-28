@@ -1,0 +1,222 @@
+{
+  "activation/gelu": {
+    "contract": "gelu@1:Tensor.out input >out tanh_approximation:bool",
+    "schema": "gelu.out(Tensor self, *, str approximate='none', Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input approximation out"
+  },
+  "activation/gelu_backward": {
+    "contract": "gelu_backward@1:Tensor.Tensor.out grad_output input >grad_input tanh_approximation:bool",
+    "schema": "gelu_backward.grad_input(Tensor grad_output, Tensor self, *, str approximate='none', Tensor(a!) grad_input) -> Tensor(a!)",
+    "arguments": "grad_output input approximation grad_input"
+  },
+  "activation/sigmoid_backward": {
+    "contract": "sigmoid_backward@1:Tensor.Tensor.out grad_output input >grad_input",
+    "schema": "sigmoid_backward.grad_input(Tensor grad_output, Tensor output, *, Tensor(a!) grad_input) -> Tensor(a!)",
+    "arguments": "grad_output input grad_input"
+  },
+  "activation/silu_backward": {
+    "contract": "silu_backward@1:Tensor.Tensor.out grad_output input >grad_input",
+    "schema": "silu_backward.grad_input(Tensor grad_output, Tensor self, *, Tensor(a!) grad_input) -> Tensor(a!)",
+    "arguments": "grad_output input grad_input"
+  },
+  "activation/softplus": {
+    "contract": "softplus@1:Tensor.out input >out beta:double threshold:double",
+    "schema": "softplus.out(Tensor self, Scalar beta=1, Scalar threshold=20, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input beta threshold out"
+  },
+  "activation/softplus_backward": {
+    "contract": "softplus_backward@1:Tensor.Tensor.out grad_output input >grad_input beta:double threshold:double",
+    "schema": "softplus_backward.grad_input(Tensor grad_output, Tensor self, Scalar beta, Scalar threshold, *, Tensor(a!) grad_input) -> Tensor(a!)",
+    "arguments": "grad_output input beta threshold grad_input"
+  },
+  "activation/threshold_backward": {
+    "contract": "threshold_backward@1:Tensor.out input other >out threshold:double",
+    "schema": "threshold_backward.grad_input(Tensor grad_output, Tensor self, Scalar threshold, *, Tensor(a!) grad_input) -> Tensor(a!)",
+    "arguments": "input other threshold out"
+  },
+  "arithmetic/add": {
+    "contract": "add@2:Tensor.Tensor.alpha.out input other >out alpha:double",
+    "schema": "add.out(Tensor self, Tensor other, *, Scalar alpha=1, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input other typed_alpha out"
+  },
+  "arithmetic/addcdiv_scalar": {
+    "contract": "addcdiv@1:Tensor.out input left right >out value:double",
+    "schema": "addcdiv.out(Tensor self, Tensor tensor1, Tensor tensor2, *, Scalar value=1, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input left right value out"
+  },
+  "arithmetic/addcmul_scalar": {
+    "contract": "addcmul@1:Tensor.out input left right >out value:double",
+    "schema": "addcmul.out(Tensor self, Tensor tensor1, Tensor tensor2, *, Scalar value=1, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input left right value out"
+  },
+  "arithmetic/bool_and": {
+    "contract": "bool_and@1:Tensor.out input other >out",
+    "schema": "logical_and.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input other out"
+  },
+  "arithmetic/bool_or": {
+    "contract": "bool_or@1:Tensor.out input other >out",
+    "schema": "logical_or.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input other out"
+  },
+  "arithmetic/clamp_scalar": {
+    "contract": "clamp_scalar@1:Tensor.Scalars.out input >out lower:double upper:double",
+    "schema": "clamp.out(Tensor self, Scalar? min=None, Scalar? max=None, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input lower upper out"
+  },
+  "arithmetic/compare_int64_scalar": {
+    "contract": "compare_int64_scalar@1:Tensor.Scalar.out input >out threshold:int64_t less_than:bool",
+    "schema": "lt.Scalar_out(Tensor self, Scalar other, *, Tensor(a!) out) -> Tensor(a!) | ge.Scalar_out(Tensor self, Scalar other, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input threshold out"
+  },
+  "arithmetic/div_scalar": {
+    "contract": "div@1:Tensor.Scalar.out input >out divisor:double",
+    "schema": "div.Scalar_out(Tensor self, Scalar other, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input divisor out"
+  },
+  "arithmetic/div_tensor": {
+    "contract": "div_tensor@1:Tensor.Tensor.out input other >out",
+    "schema": "div.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input other out"
+  },
+  "arithmetic/equal_int64_scalar": {
+    "contract": "equal_int64_scalar@1:Tensor.Scalar.out input >out threshold:int64_t",
+    "schema": "eq.Scalar_out(Tensor self, Scalar other, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input threshold out"
+  },
+  "arithmetic/floor_divide_integer_scalar": {
+    "contract": "floor_divide_integer_scalar@1:Tensor.Scalar.out input >out divisor:int64_t",
+    "schema": "floor_divide.Scalar_out(Tensor self, Scalar other, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input divisor out"
+  },
+  "arithmetic/lerp_scalar": {
+    "contract": "lerp@1:Tensor.Scalar.out input end >out weight:double",
+    "schema": "lerp.Scalar_out(Tensor self, Tensor end, Scalar weight, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input end weight out"
+  },
+  "arithmetic/less_equal_int64": {
+    "contract": "less_equal_int64@1:Tensor.out input other >out",
+    "schema": "le.Tensor_out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input other out"
+  },
+  "arithmetic/mul": {
+    "contract": "mul@1:Tensor.Tensor.out input other >out",
+    "schema": "mul.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input other out"
+  },
+  "arithmetic/mul_integer": {
+    "contract": "mul_integer@1:Tensor.Tensor.out input other >out",
+    "schema": "mul.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input other out"
+  },
+  "arithmetic/mul_scalar": {
+    "contract": "mul@1:Tensor.Scalar.out input >out alpha:double",
+    "schema": "mul.Scalar_out(Tensor self, Scalar other, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input alpha out"
+  },
+  "arithmetic/sub_int64_scalar": {
+    "contract": "sub_int64_scalar@1:Tensor.Scalar.out input >out value:int64_t",
+    "schema": "sub.Scalar_out(Tensor self, Scalar other, Scalar alpha=1, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input value one out"
+  },
+  "arithmetic/sub_integer": {
+    "contract": "sub_integer@1:Tensor.Tensor.out input other >out",
+    "schema": "sub.out(Tensor self, Tensor other, *, Scalar alpha=1, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input other one out"
+  },
+  "arithmetic/where_tensor": {
+    "contract": "where_tensor@1:Tensor.out input other mask >out",
+    "schema": "where.self_out(Tensor condition, Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "mask input other out"
+  },
+  "conversion/cast": {
+    "contract": "cast@1:Tensor.out input >out",
+    "schema": "copy_(Tensor(a!) self, Tensor src, bool non_blocking=False) -> Tensor(a!)",
+    "arguments": "out input false"
+  },
+  "creation/arange": {
+    "contract": "arange@1:Scalar.out >out start:int64_t end:int64_t step:int64_t",
+    "schema": "arange.start_out(Scalar start, Scalar end, Scalar step=1, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "start end step out"
+  },
+  "creation/fill": {
+    "contract": "fill@1:Scalar.out >out value:double",
+    "schema": "fill_.Scalar(Tensor(a!) self, Scalar value) -> Tensor(a!)",
+    "arguments": "out value"
+  },
+  "indexing/stable_sort": {
+    "contract": "stable_sort@1:Vector.ValuesIndices.out input >values >indices descending:bool",
+    "schema": "sort.values_stable(Tensor self, *, bool? stable, int dim=-1, bool descending=False, Tensor(a!) values, Tensor(b!) indices) -> (Tensor(a!) values, Tensor(b!) indices)",
+    "arguments": "input true zero descending values indices"
+  },
+  "indexing/take": {
+    "contract": "take@1:Tensor.Indices.out input index >out",
+    "schema": "take.out(Tensor self, Tensor index, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input index out"
+  },
+  "linear_algebra/addmm": {
+    "contract": "addmm@1:Tensor.Matrix.Matrix.out bias input other >out alpha:float beta:float full_fp32:bool",
+    "schema": "addmm.out(Tensor self, Tensor mat1, Tensor mat2, *, Scalar beta=1, Scalar alpha=1, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "bias input other beta alpha out"
+  },
+  "linear_algebra/matmul": {
+    "contract": "matmul@1:Tensor.Tensor.out input other >out full_fp32:bool",
+    "schema": "matmul.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input other out"
+  },
+  "movement/copy": {
+    "contract": "copy@1:Tensor.out input >out non_blocking:bool",
+    "schema": "copy_(Tensor(a!) self, Tensor src, bool non_blocking=False) -> Tensor(a!)",
+    "arguments": "out input non_blocking"
+  },
+  "movement/flip_axis": {
+    "contract": "flip_axis@1:Tensor.out input >out axis:int64_t",
+    "schema": "flip.out(Tensor self, int[] dims, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input axis_list out"
+  },
+  "movement/masked_fill_scalar": {
+    "contract": "masked_fill@1:Tensor.BoolTensor.Scalar.out input mask >out value:double",
+    "schema": "masked_fill.Scalar_out(Tensor self, Tensor mask, Scalar value, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input mask value out"
+  },
+  "movement/tril": {
+    "contract": "tril@1:Tensor.out input >out diagonal:int64_t",
+    "schema": "tril.out(Tensor self, int diagonal=0, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input diagonal out"
+  },
+  "movement/triu": {
+    "contract": "triu@1:Tensor.out input >out diagonal:int64_t",
+    "schema": "triu.out(Tensor self, int diagonal=0, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input diagonal out"
+  },
+  "reduction/argmax": {
+    "contract": "argmax@1:Tensor.out input >out dim:std::optional<int64_t> keepdim:bool",
+    "schema": "argmax.out(Tensor self, int? dim=None, bool keepdim=False, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input dim keepdim out"
+  },
+  "reduction/cumsum": {
+    "contract": "cumsum@1:Tensor.out input >out axis:int64_t",
+    "schema": "cumsum.out(Tensor self, int dim, *, ScalarType? dtype=None, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input axis output_type out"
+  },
+  "reduction/max_dim": {
+    "contract": "max_dim@1:Tensor.dim.out input >values >indices dim:int64_t keepdim:bool",
+    "schema": "max.dim_max(Tensor self, int dim, bool keepdim=False, *, Tensor(a!) max, Tensor(b!) max_values) -> (Tensor(a!) values, Tensor(b!) indices)",
+    "arguments": "input dim keepdim values indices"
+  },
+  "reduction/softmax": {
+    "contract": "softmax@1:Tensor.out input >out dim:int64_t",
+    "schema": "softmax.int_out(Tensor self, int dim, ScalarType? dtype=None, *, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input dim output_type out"
+  },
+  "reduction/softmax_backward": {
+    "contract": "softmax_backward@1:Tensor.Tensor.Axis.out grad_output output >grad_input dim:int64_t",
+    "schema": "_softmax_backward_data.out(Tensor grad_output, Tensor output, int dim, ScalarType input_dtype, *, Tensor(a!) grad_input) -> Tensor(a!)",
+    "arguments": "grad_output output dim grad_type grad_input"
+  },
+  "reduction/sum": {
+    "contract": "sum@1:Tensor.out input >out dim:std::optional<std::vector<int64_t>> keepdim:bool",
+    "schema": "sum.IntList_out(Tensor self, int[1]? dim, bool keepdim=False, *, ScalarType? dtype=None, Tensor(a!) out) -> Tensor(a!)",
+    "arguments": "input dims keepdim output_type out"
+  }
+}

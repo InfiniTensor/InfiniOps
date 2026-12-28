@@ -228,11 +228,7 @@ public:
     managed_detail::Arguments<false> binding{*session_->binding, nullptr};
     auto args = build(binding);
     const auto &registry = sdk::global_registry();
-    if (registry.invoke_online<C>(borrow(), args, attrs, policy))
-      return;
-    auto plan = registry.prepare_for<C>(borrow(), args, attrs,
-                                        sdk::Use::Immediate, policy);
-    plan.call(borrow(), args);
+    registry.invoke<C>(borrow(), args, attrs, policy);
   }
 
   template <class C, class Build>

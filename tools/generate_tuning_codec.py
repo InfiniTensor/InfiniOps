@@ -5,12 +5,10 @@ import hashlib
 import re
 from pathlib import Path
 
-from generate_contracts import INVOCATION_TYPES, attribute_literal, canonical_contract, read_contract, write_changed
-
-SCALARS = {"float", "double", "bool", "int", "int64_t"}
-ATTRIBUTES = SCALARS | {f"std::optional<{kind}>" for kind in SCALARS} | {
-    "std::vector<int64_t>", "std::optional<std::vector<int64_t>>"
-}
+from generate_contracts import (
+    ATTRIBUTE_TYPES, INVOCATION_TYPES, attribute_literal, canonical_contract,
+    read_contract, write_changed,
+)
 
 
 def identifier(value):
@@ -57,7 +55,7 @@ def generate(spec):
         kind = field["type"]
         equality = field.get("equality", "value")
         if (set(field) - {"name", "type", "default", "equality"}
-                or kind not in ATTRIBUTES or equality not in {"value", "representation"}
+                or kind not in ATTRIBUTE_TYPES or equality not in {"value", "representation"}
                 or (equality == "representation" and kind not in {"float", "double"})):
             raise ValueError(f"unsupported tuning attribute schema: {attr}")
         method = "representation" if equality == "representation" else "append"

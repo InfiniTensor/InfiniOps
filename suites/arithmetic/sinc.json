@@ -1,0 +1,79 @@
+{
+  "contract": "infini.sinc@1:Tensor.out",
+  "component": {"format": "tensor_cases"},
+  "cases": [
+    {
+      "name": "dense",
+      "input": {"shape": [7], "dtype": "float32", "values": [-2, -1.5, -0.5, 0, 0.125, 1, 2.5]},
+      "out": {"shape": [7], "dtype": "float32", "values": [-19, -19, -19, -19, -19, -19, -19], "expected": [0, -0.21220658719539642, 0.6366197466850281, 1, 0.9744953513145447, 0, 0.1273239552974701], "atol": 2e-06},
+      "attributes": {}
+    },
+    {
+      "name": "scalar",
+      "input": {"shape": [], "dtype": "float32", "values": [0.125]},
+      "out": {"shape": [], "dtype": "float32", "values": [-19], "expected": [0.9744953513145447], "atol": 2e-06},
+      "attributes": {}
+    },
+    {
+      "name": "transposed_with_padding",
+      "input": {"shape": [2, 2], "dtype": "float32", "values": [-2, -0.5, -1.5, 0, 1], "strides": [1, 3]},
+      "out": {"shape": [2, 2], "dtype": "float32", "values": [-19, -19, -19, -19, -19], "expected": [0, 1, -19, 0.6366197466850281, 0], "atol": 2e-06, "strides": [3, 1]},
+      "attributes": {}
+    },
+    {
+      "name": "broadcast_rows",
+      "input": {"shape": [2, 3], "dtype": "float32", "values": [-1.5, -0.5, 0], "strides": [0, 1]},
+      "out": {"shape": [2, 3], "dtype": "float32", "values": [-19, -19, -19, -19, -19, -19], "expected": [-0.21220658719539642, 0.6366197466850281, 1, -0.21220658719539642, 0.6366197466850281, 1], "atol": 2e-06},
+      "attributes": {}
+    },
+    {
+      "name": "empty",
+      "input": {"shape": [2, 0, 3], "dtype": "float32", "values": [0.125]},
+      "out": {"shape": [2, 0, 3], "dtype": "float32", "values": [-19], "expected": [-19], "atol": 0},
+      "attributes": {}
+    },
+    {
+      "name": "reject_shape_mismatch",
+      "input": {"shape": [2, 2], "dtype": "float32", "values": [-2, -1.5, -0.5, 0]},
+      "out": {"shape": [4], "dtype": "float32", "values": [-9, -9, -9, -9], "expected": [-9, -9, -9, -9]},
+      "attributes": {},
+      "expect_reject": "contract"
+    },
+    {
+      "name": "reject_dtype_mismatch",
+      "input": {"shape": [2, 2], "dtype": "float32", "values": [-2, -1.5, -0.5, 0]},
+      "out": {"shape": [2, 2], "dtype": "float16", "values": [-9, -9, -9, -9], "expected": [-9, -9, -9, -9]},
+      "attributes": {},
+      "expect_reject": "contract"
+    },
+    {
+      "name": "reject_overlapping_output",
+      "input": {"shape": [2, 2], "dtype": "float32", "values": [-2, -1.5, -0.5, 0]},
+      "out": {"shape": [2, 2], "dtype": "float32", "values": [-9, -9, -9, -9], "strides": [1, 1], "expected": [-9, -9, -9, -9]},
+      "attributes": {},
+      "expect_reject": "contract"
+    },
+    {
+      "name": "reject_aliased_input",
+      "input": {"shape": [2, 2], "dtype": "float32", "values": [-2, -1.5, -0.5, 0]},
+      "out": {"shape": [2, 2], "dtype": "float32", "values": [-2, -1.5, -0.5, 0], "expected": [-2, -1.5, -0.5, 0]},
+      "attributes": {},
+      "expect_reject": "contract",
+      "views": {"out": "input"}
+    }
+  ],
+  "session_cases": [
+    {
+      "name": "storage_float16",
+      "input": {"shape": [7], "dtype": "float16", "values": [-2, -1.5, -0.5, 0, 0.125, 1, 2.5]},
+      "out": {"shape": [7], "dtype": "float16", "values": [-19, -19, -19, -19, -19, -19, -19], "expected": [0, -0.212158203125, 0.63671875, 1, 0.974609375, 0, 0.1273193359375], "atol": 0.0009765625},
+      "attributes": {}
+    },
+    {
+      "name": "storage_bfloat16",
+      "input": {"shape": [7], "dtype": "bfloat16", "values": [-2, -1.5, -0.5, 0, 0.125, 1, 2.5]},
+      "out": {"shape": [7], "dtype": "bfloat16", "values": [-19, -19, -19, -19, -19, -19, -19], "expected": [0, -0.2119140625, 0.63671875, 1, 0.97265625, 0, 0.126953125], "atol": 0.0078125},
+      "attributes": {}
+    }
+  ]
+}

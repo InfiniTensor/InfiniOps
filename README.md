@@ -18,10 +18,13 @@ For device regression, follow the [native operator profiles](profiles/native/REA
 and build one `--full-native` SDK per target against its matching InfiniRT.
 Run the [validation consumer](benchmarks/portable/README.md) with
 `--native-only` and verify each named implementation. The native profiles cover
-157 contracts on NVIDIA, MetaX, Cambricon, Ascend and Hygon. The optional ATen
-package provides 47 contracts, six shared with those profiles, for 198 distinct
-contracts in the catalog. Test each package separately to attribute timings and
-failures to the selected implementation. Check the implementation's
+157 contracts on NVIDIA, MetaX, Cambricon, Ascend and Hygon. The original ATen
+package supplies 47 contracts, including six shared with those native profiles.
+The source tree also has contracts for generated providers. Run
+`python3 tools/check_operator_catalog.py` for current source counts.
+The [functional ATen generator](docs/ATEN-FUNCTIONAL-PACK.md) builds additional
+SDK-specific contracts outside that catalog. Validate these packages separately.
+Check the implementation's
 support predicate for the specific dtype, shape and layout before deployment.
 
 ## Build and compatibility references

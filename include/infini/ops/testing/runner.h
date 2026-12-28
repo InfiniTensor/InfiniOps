@@ -181,22 +181,25 @@ void run_contract_case(const sdk::Registry &registry, Session &session, const Ru
     if (!qualified) throw NotQualified(qualified.reason);
   }
   try {
+    const auto invoke = [&](auto &&call) {
+      if (!options.elapsed_us) {
+        call();
+        return;
+      }
+      session.synchronize();
+      const auto start = std::chrono::steady_clock::now();
+      call();
+      session.synchronize();
+      *options.elapsed_us = std::chrono::duration<double, std::micro>(
+          std::chrono::steady_clock::now() - start).count();
+    };
     if (options.functional_default) {
       session.record_provider("policy_default");
-      call_default(ctx);
+      invoke([&] { call_default(ctx); });
     } else {
       auto plan = registry.prepare<Contract>(ctx, args, attrs, policy);
       session.record_provider(plan.provider_id());
-      if (options.elapsed_us) {
-        session.synchronize();
-        const auto start = std::chrono::steady_clock::now();
-        plan.call(ctx, args);
-        session.synchronize();
-        *options.elapsed_us = std::chrono::duration<double, std::micro>(
-            std::chrono::steady_clock::now() - start).count();
-      } else {
-        plan.call(ctx, args);
-      }
+      invoke([&] { plan.call(ctx, args); });
     }
   } catch (const std::invalid_argument &error) {
     throw std::runtime_error(std::string("domain_rejected: ") + error.what());

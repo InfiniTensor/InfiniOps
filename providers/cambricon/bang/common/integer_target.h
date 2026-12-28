@@ -1,5 +1,6 @@
 #pragma once
 
+#include <infini/ops/detail/device_properties.h>
 #include <infini/ops/runtime.h>
 #include <cnrt.h>
 #include <cstring>
@@ -13,8 +14,8 @@ inline bool current_queue_device(const Context &ctx) {
 }
 
 inline bool qualified_chip(const Context &ctx) {
-  cnrtDeviceProp_t prop{};
-  return cnrtGetDeviceProperties(&prop, static_cast<int>(ctx.device.index())) == cnrtSuccess &&
+  device_properties::DeviceName<cnrtDeviceProp_t> prop{};
+  return device_properties::read(prop, static_cast<int>(ctx.device.index()), cnrtGetDeviceProperties, cnrtSuccess) &&
          std::strcmp(prop.name, "MLU590-M9D") == 0;
 }
 } // namespace infini::ops::cambricon::integer

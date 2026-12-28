@@ -676,11 +676,18 @@ public:
     if (online_.empty() || !policy.provider_id.empty() ||
         has_selector<C>(ctx.device.type()) || !active_compositions().empty()) return false;
     require_frozen();
-    if (explicit_only(C::key)) return false;
+    return invoke_challengers<C>(ctx, args, attrs);
+  }
+private:
+  template<class C>
+  bool invoke_challengers(const Context &ctx, const typename C::Args &args,
+                          const typename C::Attrs &attrs) const {
+    if (online_.empty() || explicit_only(C::key)) return false;
     const auto it = online_.find({std::type_index(typeid(C)), ctx.device.type()});
     return it != online_.end() && (*static_cast<const Online<C> *>(it->second.invoke.get()))(
         *this, ctx, args, attrs, it->second.ids);
   }
+public:
   // Some implementations require a stricter address alignment than the
   // default. They may serve an explicit policy, an immediate invocation, or
   // a projection which retains the original implementation for rebindings.
@@ -1045,6 +1052,90 @@ public:
           std::make_pair(std::type_index(typeid(Contract)), device),
           std::make_shared<const Selector<Contract>>(std::move(select_plan))).second)
       throw std::invalid_argument("empty or duplicate automatic selection strategy");
+  }
+
+  // A measured preference returns an ID, never a prepared kernel. It is
+  // restricted to one-shot calls with the original arguments. All retained
+  // and captured uses still enter the ordinary selection machinery.
+  template<class C>
+  using ImmediateMatch = std::function<bool(const typename C::Args &, const typename C::Attrs &)>;
+
+private:
+  template<class C> struct ImmediateChoice {
+    Policy policy;
+    ImmediateMatch<C> match;
+    std::optional<Plan<C>> operator()(const Registry &r, const Context &ctx,
+        const typename C::Args &a, const typename C::Attrs &v,
+        Use use, std::optional<bool> capture) const {
+      if (use != Use::Immediate || capture.has_value() || !match(a, v))
+        return std::nullopt;
+      auto candidate = r.immediate_candidate<C>(ctx, policy);
+      if (!candidate || !r.eligible_candidate(*candidate, ctx, a, v, true))
+        return std::nullopt;
+      auto kernel = r.make_kernel<C>(candidate, ctx, a, v);
+      return Plan<C>(std::move(candidate), std::move(kernel), ctx, a, v);
+    }
+  };
+
+  template<class C>
+  std::shared_ptr<const ProviderHolder<C>> immediate_candidate(
+      const Context &ctx, const Policy &policy) const {
+    try {
+      return lookup<C>(policy.provider_id, ctx.device.type());
+    } catch (const std::invalid_argument &) {
+      return {};
+    }
+  }
+
+public:
+  template<class C> void install_immediate_preference(
+      Device::Type device, Policy policy, ImmediateMatch<C> match) {
+    if (!match || policy.provider_id.empty())
+      throw std::invalid_argument("incomplete immediate preference");
+    install_selector<C>(device, ImmediateChoice<C>{std::move(policy), std::move(match)});
+  }
+
+  // Immediate choices never escape as Plans. Avoid preparing the default
+  // first, copying its metadata and requalifying a foreign Plan. A miss
+  // before preparation still permits the online race or the fixed default.
+  template<class C>
+  void invoke(const Context &ctx, const typename C::Args &a, const typename C::Attrs &v,
+              const Policy &policy = {}) const {
+    require_frozen();
+    if (policy.provider_id.empty() && !selectors_.empty() && active_compositions().empty()) {
+      const auto it = selectors_.find({std::type_index(typeid(C)), ctx.device.type()});
+      if (it != selectors_.end()) {
+        const auto &selector = *static_cast<const Selector<C> *>(it->second.get());
+        if (const auto *choice = selector.template target<ImmediateChoice<C>>()) {
+          auto valid = C::validate(ctx, a, v, false);
+          if (!valid) throw std::invalid_argument(valid.reason);
+          if (choice->match(a, v) && !explicit_only(C::key)) {
+            auto baseline = select<C>(ctx, {});
+            auto candidate = immediate_candidate<C>(ctx, choice->policy);
+            // Resolve exactly the same supported domain as a plain call. The
+            // primary may reject a layout handled by another registered domain.
+            // A measured candidate alone must never widen the contract.
+            if (candidate && qualify(baseline, ctx, a, v, true) &&
+                replaceable(*baseline) &&
+                (candidate == baseline || eligible_candidate(*candidate, ctx, a, v, true))) {
+              auto kernel = make_kernel<C>(candidate, ctx, a, v);
+              // A lease may change the context. Preserve the standard
+              // rebind guard and keep its lifetime through submission.
+              Plan<C> plan(guarded_registration(baseline, candidate), std::move(kernel), ctx, a, v);
+              plan.call(ctx, a);
+              return;
+            }
+          }
+          if (invoke_challengers<C>(ctx, a, v)) return;
+          auto plan = prepare_impl<C>(ctx, a, v, {}, true);
+          plan.call(ctx, a);
+          return;
+        }
+      }
+    }
+    if (invoke_online<C>(ctx, a, v, policy)) return;
+    auto plan = prepare_for<C>(ctx, a, v, Use::Immediate, policy);
+    plan.call(ctx, a);
   }
 
   // Cold admission probe. No native binding or canonical Args are needed

@@ -1,5 +1,7 @@
 # InfiniOps 算子开发规范
 
+批量接入第三方算子库时，参见[生成式 Provider 的映射、回退与验证](GENERATED-PROVIDERS.md)。
+
 公共声明归算子族，实现归平台包，共享测试归算子族。旧签名、数字 slot 和默认选路归
 `legacy/` 与发布配方。新实现由同一 Registry 选择成 Plan，由 provider 准备和执行。
 

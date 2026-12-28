@@ -34,7 +34,7 @@ class SourcesTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.cache = self.root / "cache"
         self.archives = self.cache / "archives"
         self.sources = self.cache / "sources"

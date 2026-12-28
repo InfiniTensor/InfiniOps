@@ -23,7 +23,11 @@ _DECLARATION = re.compile(r'\s*\(\s*(GROUP|DOMAIN|PRIMARY|VARIANT|CANDIDATE)\s*,
 
 
 def _anchor(source):
-    text = re.sub(r"\\\n", "", source.read_text(encoding="utf-8-sig"))
+    return parse_anchor(source, source.read_text(encoding="utf-8-sig"))
+
+
+def parse_anchor(source, text):
+    text = re.sub(r"\\\n", "", text)
     if "INFINIOPS_REGISTER_" not in text and "INFINIOPS_IMPLEMENTATION" not in text:
         return None
     text = _SKIP.sub(lambda m: " " + "\n" * m.group().count("\n"),
@@ -85,7 +89,9 @@ def leaf_metadata(index, records):
     return leaves
 
 
-def assemble(sources, output, count_output=None, leaves=None, leaf_anchors=None):
+def assemble(sources, output, count_output=None, leaves=None, leaf_anchors=None, generated=()):
+    generated = set(generated)
+    late = []
     anchors = {Path(path): name for path, name in leaf_anchors or ()}
     pending = dict(leaves or {})
     implementations = []
@@ -93,6 +99,11 @@ def assemble(sources, output, count_output=None, leaves=None, leaf_anchors=None)
     has_sets = False
     for source in sources:
         entry = _anchor(source)
+        if source in generated:
+            if not entry or entry[1] != "_SET":
+                raise ValueError(f"{source}: generated source requires GROUP registration")
+            generated.remove(source)
+            late.append(entry[0])
         metadata = pending.pop(source, None)
         if bool(metadata) != bool(entry and entry[1] in ("_PRIMARY", "_VARIANT", "_DOMAIN", "_CANDIDATE")):
             raise ValueError(f"{source}: expected a source provider with matching package metadata")
@@ -109,6 +120,8 @@ def assemble(sources, output, count_output=None, leaves=None, leaf_anchors=None)
         has_sets |= role == "_SET"
         if metadata:
             implementations.append((role, name, metadata))
+    if generated:
+        raise ValueError(f"generated source absent from assembly: {sorted(generated)}")
     if pending:
         raise ValueError("source provider absent from assembly")
     if not names:
@@ -119,7 +132,7 @@ def assemble(sources, output, count_output=None, leaves=None, leaf_anchors=None)
     declarations = "\n".join(
         f"INFINIOPS_INTERNAL void register_{name}(Registry&);" for name in names
     )
-    calls = "\n".join(f"  register_{name}(registry);" for name in names)
+    calls = "\n".join(f"  register_{name}(registry);" for name in names if name not in late)
     if implementations:
         for _, name, (key, digest, device) in sorted(implementations):
             declarations += (f"\nINFINIOPS_INTERNAL void register_{name}(Registry&, "
@@ -127,6 +140,8 @@ def assemble(sources, output, count_output=None, leaves=None, leaf_anchors=None)
             invoke = (f"register_{name}(registry, {json.dumps(key)}, "
                       f"{json.dumps(digest)}, Device::Type::{device});")
             calls += "\n  " + invoke
+    for name in late:
+        calls += f"\n  register_{name}(registry);"
     output.parent.mkdir(parents=True, exist_ok=True)
     write_changed(
         output,
@@ -151,8 +166,9 @@ if __name__ == "__main__":
     parser.add_argument("--count-output", type=Path)
     parser.add_argument("--index", type=Path)
     parser.add_argument("--leaf-anchor", nargs=2, action="append")
+    parser.add_argument("--generated", type=Path, action="append", default=[])
     parser.add_argument("--implementation", nargs=3, action="append")
     parser.add_argument("sources", type=Path, nargs="+")
     args = parser.parse_args()
     assemble(args.sources, args.output, args.count_output, leaf_metadata(args.index, args.implementation),
-             args.leaf_anchor)
+             args.leaf_anchor, args.generated)

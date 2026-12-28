@@ -411,6 +411,22 @@ std::vector<infini::ops::testing::RunnerDescriptor> infiniops_test_runners() {
             for row in timed:
                 self.assertEqual(len(row["synchronized_call_us"]), 7)
                 self.assertTrue(all(x >= 0 for x in row["synchronized_call_us"]))
+            both = subprocess.run([str(executable), "--profile-functional", "--profile-native"],
+                                  capture_output=True, text=True)
+            self.assertEqual(both.returncode, 0, both.stdout + both.stderr)
+            timed = [json.loads(line) for line in both.stdout.splitlines() if '"synchronized_' in line]
+            direct = [row for row in timed if "synchronized_functional_us" in row]
+            self.assertEqual(len(direct), len(positives))
+            for row in direct:
+                self.assertEqual(row["entry"], "functional_default")
+                self.assertEqual(row["status"], "pass")
+                self.assertNotIn("synchronized_call_us", row)
+                self.assertEqual(len(row["synchronized_functional_us"]), 7)
+            for flags in (["--provider", "cpu.native.add"], ["--check-contracts"], ["--list-providers"]):
+                invalid = subprocess.run([str(executable), "--profile-functional", *flags],
+                                         capture_output=True, text=True)
+                self.assertNotEqual(invalid.returncode, 0)
+                self.assertIn("--profile-functional requires", invalid.stderr)
             checked = subprocess.run([str(executable), "--check-contracts"], capture_output=True, text=True)
             self.assertEqual(checked.returncode, 0, checked.stderr)
             self.assertIn(f"positive={len(positives)} negative={len(all_cases)-len(positives)} failures=0",

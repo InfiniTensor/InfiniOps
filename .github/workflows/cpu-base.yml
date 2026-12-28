@@ -34,6 +34,8 @@ jobs:
             --stable-baseline 1da979c0a25833ca771766fd2347dfb11e159e01 \
               c9d5ebc1480b2a2b4fb9af9391c8eb432af03a92d5459121218303ea90cfb0e6 \
             --stable-baseline c9d28b431b7591b781925c152dcf6bec9183b12c \
+              c9d5ebc1480b2a2b4fb9af9391c8eb432af03a92d5459121218303ea90cfb0e6 \
+            --stable-baseline 4d95becc58ad849270b40a4a86d034d8d166f606 \
               c9d5ebc1480b2a2b4fb9af9391c8eb432af03a92d5459121218303ea90cfb0e6
       - run: bash ops/tools/check_cpu_base.sh rt "$RUNNER_TEMP/ops-base"
       - name: Verify installed tuning with an external operator

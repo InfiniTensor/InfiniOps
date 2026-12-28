@@ -1,5 +1,7 @@
 # ATen 算子包
 
+批量接入第三方算子库时，参见[生成式 Provider 的映射、回退与验证](GENERATED-PROVIDERS.md)。
+
 `common/aten/operators` 在构建时绑定一种 InfiniRT 设备。调用者使用契约生成的
 C++ 入口和预分配的输出。ATen 和厂商内核是实现细节。公共头文件、派发和调优
 无需了解上层框架、模型或业务阶段。

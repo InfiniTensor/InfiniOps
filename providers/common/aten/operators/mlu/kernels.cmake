@@ -1,3 +1,5 @@
+unset(_operator_mlu_headers CACHE)
+unset(_operator_mlu CACHE)
 find_path(_operator_mlu_headers framework/core/MLUStream.h
   HINTS "${INFINIOPS_ATEN_TORCH}/../torch_mlu/csrc/include" NO_DEFAULT_PATH REQUIRED)
 find_path(_operator_cnrt_headers cnrt.h HINTS "$ENV{NEUWARE_HOME}/include" /usr/local/neuware/include REQUIRED)
@@ -5,7 +7,7 @@ find_library(_operator_mlu torch_mlu HINTS "${INFINIOPS_ATEN_TORCH}/../torch_mlu
   NO_DEFAULT_PATH REQUIRED)
 list(APPEND _operator_libs "${_operator_mlu}")
 set(INFINIOPS_ATEN_MLU_ARCH "" CACHE STRING "Optional BANG C target architecture, e.g. mtp_592")
-if(INFINIOPS_ATEN_MLU_ARCH)
+if(INFINIOPS_ATEN_MLU_ARCH AND NOT INFINIOPS_ATEN_MODE STREQUAL "generated")
   find_program(_operator_cncc cncc HINTS "$ENV{NEUWARE_HOME}/bin" /usr/local/neuware/bin REQUIRED)
   find_library(_operator_cnrt cnrt HINTS "$ENV{NEUWARE_HOME}/lib64" /usr/local/neuware/lib64 REQUIRED)
   file(GLOB _bang_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/*.mlu")

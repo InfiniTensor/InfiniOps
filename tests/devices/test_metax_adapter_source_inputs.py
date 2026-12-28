@@ -16,7 +16,7 @@ IMPORTER=ROOT/'legacy/providers/metax/locked_native/prepare_source.py'
 class AdapterSourceInputsTest(unittest.TestCase):
     def test_private_header_dependencies_reconfigure_and_are_order_independent(self):
         with TemporaryDirectory() as tmp:
-            root=Path(tmp);project=root/'project';source=root/'fixed'
+            root=Path(tmp).resolve();project=root/'project';source=root/'fixed'
             importer=project/'legacy/providers/metax/locked_native/prepare_source.py'
             importer.parent.mkdir(parents=True);shutil.copyfile(IMPORTER,importer)
             private=project/'providers/common/selected.h';private.parent.mkdir(parents=True)
@@ -54,7 +54,7 @@ class AdapterSourceInputsTest(unittest.TestCase):
         if not source.is_dir():self.skipTest('frozen source unavailable')
         for name in ('add.cc','rms_norm.cc'):
             with self.subTest(adapter=name),TemporaryDirectory() as tmp:
-                out=Path(tmp)/'generated'
+                out=Path(tmp).resolve()/'generated'
                 result=subprocess.run([sys.executable,'-B',str(IMPORTER),'--source',str(source),
                     '--lock',str(ROOT/'profiles/infini_lm/inputs/stack.lock.json'),
                     '--output',str(out),'--providers',str(ROOT/'legacy/providers/metax'/name)],
@@ -70,7 +70,7 @@ class AdapterSourceInputsTest(unittest.TestCase):
 
     def test_support_only_closure_and_tamper_rejection(self):
         with TemporaryDirectory() as tmp:
-            root=Path(tmp);src=root/'fixed';provider=root/'adapter.cc';lock=root/'lock.json'
+            root=Path(tmp).resolve();src=root/'fixed';provider=root/'adapter.cc';lock=root/'lock.json'
             files={'native/cuda/metax/caster.cuh':b'#include "caster.h"\n',
                    'caster.h':b'// fixed caster declaration\n',
                    'native/cuda/metax/runtime_.h':b'// fixed runtime forwarders\n',

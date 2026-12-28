@@ -436,11 +436,16 @@ struct AtenAttentionGroup {
 };
 void AtenAttentionGroup::publish(infini::ops::sdk::Registry &r) {
   using namespace infini::ops::aten_ops;
+#ifdef INFINIOPS_ATEN_EXTENSION_UNIT
+  // Supplies the public base when a backend only publishes domain variants.
+  bind<PackedBackward>(r);
+#else
   bind<PackedForward>(r);
   bind<PackedBackward>(r);
   bind<SegmentsForward>(r);
   bind<SegmentsBackward>(r);
   bind<ScaledMaskedForward>(r);
   bind<ScaledMaskedBackward>(r);
+#endif
 }
 INFINIOPS_IMPLEMENTATION(GROUP, AtenAttentionGroup)

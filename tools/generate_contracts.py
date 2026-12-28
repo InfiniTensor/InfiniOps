@@ -40,6 +40,9 @@ ATTRIBUTE_TYPES = {
     "float", "double", "bool", "int", "int64_t", "std::optional<int>",
     "std::optional<int64_t>", "std::optional<float>", "std::optional<double>",
     "std::vector<int64_t>", "std::optional<std::vector<int64_t>>",
+    "std::optional<bool>", "std::string", "std::optional<std::string>",
+    "std::vector<double>", "std::optional<std::vector<double>>",
+    "std::vector<bool>", "std::optional<std::vector<bool>>",
 }
 
 
@@ -61,9 +64,7 @@ inline {cls}Plan prepare_{fn}_args(const Context& ctx, const {cls}Args& args,
 inline void {fn}_args(const Context& ctx, const {cls}Args& args,
                  {cls}Attrs attrs = {{}}, const Policy& policy = {{}}) {{
   const auto& registry = sdk::global_registry();
-  if (registry.invoke_online<contracts::{contract}>(ctx, args, attrs, policy)) return;
-  auto plan = registry.prepare_for<contracts::{contract}>(ctx, args, attrs, sdk::Use::Immediate, policy);
-  plan.call(ctx, args);
+  registry.invoke<contracts::{contract}>(ctx, args, attrs, policy);
 }}
 '''
 
@@ -122,8 +123,15 @@ inline void {fn}(const Context& ctx, {params},
 
 
 def attribute_literal(cpp_type, value):
-    if cpp_type == "std::vector<int64_t>" and isinstance(value, list):
-        return cpp_type + "{" + ", ".join(attribute_literal("int64_t", item) for item in value) + "}"
+    if cpp_type == "std::string" and isinstance(value, str):
+        # Fixed-width octal escapes preserve UTF-8 bytes, including embedded
+        # NULs. No part of the string is interpreted as C++ source.
+        data = value.encode("utf-8")
+        escaped = "".join(f"\\{byte:03o}" for byte in data)
+        return f'std::string("{escaped}", {len(data)})'
+    if cpp_type in {"std::vector<int64_t>", "std::vector<bool>", "std::vector<double>"} and isinstance(value, list):
+        inner = cpp_type[len("std::vector<"):-1]
+        return cpp_type + "{" + ", ".join(attribute_literal(inner, item) for item in value) + "}"
     if cpp_type.startswith("std::optional<"):
         if value is None:
             return "std::nullopt"
@@ -581,6 +589,10 @@ def emit(spec, source_name, output):
       if (tensor->device() != ctx.device) return Support::No("tensor/context device mismatch");
       if (!({dtypes})) return Support::No("dtype outside public contract");
     }}'''
+    if any("std::string" in a["type"] for a in spec["attributes"]):
+        equality_header += "#include <string>\n"
+    if any("std::vector<" in a["type"] and "int64_t" not in a["type"] for a in spec["attributes"]):
+        equality_header += "#include <vector>\n"
     list_header = ""
     has_placement = any("placement" in t for t in spec["tensors"])
     if has_list or has_placement:
