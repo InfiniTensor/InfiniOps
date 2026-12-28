@@ -259,7 +259,7 @@ def test_tuning_disabled_by_default(tmp_path):
         assert not cache_path.exists()
 
 
-def _compile_cpp(tmp_path, name, source_text):
+def _compile_cpp(tmp_path, name, source_text, *, extra_include_dirs=()):
     install_prefixes = _install_prefixes()
     include_dirs = [prefix / "include" for prefix in install_prefixes]
     library_dirs = list(
@@ -280,6 +280,7 @@ def _compile_cpp(tmp_path, name, source_text):
             "-std=c++17",
             "-Werror",
             "-Wno-error=deprecated-declarations",
+            *(f"-I{include_dir}" for include_dir in extra_include_dirs),
             *(f"-I{include_dir}" for include_dir in include_dirs),
             str(source),
             *(f"-L{library_dir}" for library_dir in library_dirs),
@@ -295,10 +296,20 @@ def _compile_cpp(tmp_path, name, source_text):
 
 
 def test_cpp_configless_calls_use_first_active_implementation(tmp_path):
+    # The test-only operator has no generated factory in the installed headers.
+    source_dir = Path(__file__).resolve().parents[1] / "src"
     binary = _compile_cpp(
         tmp_path,
         "configless_active_implementation",
         _CONFIGLESS_ACTIVE_IMPLEMENTATION_SOURCE,
+        extra_include_dirs=(source_dir,),
+    )
+    _run([str(binary)])
+
+
+def test_cpp_configless_calls_with_installed_operators(tmp_path):
+    binary = _compile_cpp(
+        tmp_path, "configless_installed", _CONFIGLESS_INSTALLED_SOURCE
     )
     _run([str(binary)])
 
@@ -834,10 +845,9 @@ _ADD_RETURN_SMOKE_SOURCE = textwrap.dedent(
 
 _CONFIGLESS_ACTIVE_IMPLEMENTATION_SOURCE = textwrap.dedent(
     r"""
-    #include <infini/ops.h>
+    #include "operator.h"
 
     #include <cmath>
-    #include <cstdint>
     #include <vector>
 
     namespace infini::ops {
@@ -907,6 +917,30 @@ _CONFIGLESS_ACTIVE_IMPLEMENTATION_SOURCE = textwrap.dedent(
         return 2;
       }
 
+      return 0;
+    }
+    """
+).lstrip()
+
+
+_CONFIGLESS_INSTALLED_SOURCE = textwrap.dedent(
+    r"""
+    #include <infini/ops.h>
+
+    #include <cmath>
+    #include <cstdint>
+    #include <vector>
+
+    int main() {
+      float input_data = 1.0f;
+      float second_data = 2.0f;
+      const infini::ops::Tensor::Shape shape{1};
+      const infini::ops::Device device{infini::ops::Device::Type::kCpu};
+      const infini::ops::DataType dtype{infini::ops::DataType::kFloat32};
+      infini::ops::Tensor input(&input_data, shape, dtype, device);
+      infini::ops::Tensor second(&second_data, shape, dtype, device);
+      std::vector<infini::ops::Tensor> inputs{input, second};
+
       float cat_out_data[2] = {};
       const infini::ops::Tensor::Shape cat_shape{2};
       infini::ops::Tensor cat_out(cat_out_data, cat_shape, dtype, device);
@@ -915,31 +949,41 @@ _CONFIGLESS_ACTIVE_IMPLEMENTATION_SOURCE = textwrap.dedent(
       (*cat_op)(inputs, std::int64_t{0}, cat_out);
       if (std::fabs(cat_out_data[0] - 1.0f) > 1e-6f ||
           std::fabs(cat_out_data[1] - 2.0f) > 1e-6f) {
+        return 1;
+      }
+
+      // The umbrella header includes `Abs` only when it was generated.
+      // Prefer its nonzero ATen slot and use native `Relu` in CPU-only builds.
+    #ifdef INFINI_OPS_BASE_ABS_H_
+      using Unary = infini::ops::Abs;
+      constexpr float kExpected = 4.0f;
+    #else
+      using Unary = infini::ops::Relu;
+      constexpr float kExpected = 0.0f;
+    #endif
+      float unary_input_data = -4.0f;
+      float unary_out_data = -1.0f;
+      infini::ops::Tensor unary_input(&unary_input_data, shape, dtype, device);
+      infini::ops::Tensor unary_out(&unary_out_data, shape, dtype, device);
+      auto unary_op = Unary::Make(unary_input, unary_out);
+      (*unary_op)(unary_input, unary_out);
+      if (unary_out_data != kExpected) {
+        return 2;
+      }
+
+      unary_out_data = -1.0f;
+      auto unary_op_from_rvalue = Unary::Make(
+          unary_input,
+          infini::ops::Tensor(&unary_out_data, shape, dtype, device));
+      (*unary_op_from_rvalue)(unary_input, unary_out);
+      if (unary_out_data != kExpected) {
         return 3;
       }
 
-      float abs_input_data = -4.0f;
-      float abs_out_data = 0.0f;
-      infini::ops::Tensor abs_input(&abs_input_data, shape, dtype, device);
-      infini::ops::Tensor abs_out(&abs_out_data, shape, dtype, device);
-      auto abs_op = infini::ops::Abs::Make(abs_input, abs_out);
-      (*abs_op)(abs_input, abs_out);
-      if (std::fabs(abs_out_data - 4.0f) > 1e-6f) {
+      unary_out_data = -1.0f;
+      Unary::Call(unary_input, unary_out);
+      if (unary_out_data != kExpected) {
         return 4;
-      }
-
-      auto abs_op_from_rvalue = infini::ops::Abs::Make(
-          abs_input,
-          infini::ops::Tensor(&abs_out_data, shape, dtype, device));
-      (*abs_op_from_rvalue)(abs_input, abs_out);
-      if (std::fabs(abs_out_data - 4.0f) > 1e-6f) {
-        return 5;
-      }
-
-      abs_out_data = 0.0f;
-      infini::ops::Abs::Call(abs_input, abs_out);
-      if (std::fabs(abs_out_data - 4.0f) > 1e-6f) {
-        return 6;
       }
 
       return 0;
