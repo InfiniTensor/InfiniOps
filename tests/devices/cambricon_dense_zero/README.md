@@ -22,7 +22,7 @@ Run against both SDK configurations.
 * With `INFINIOPS_CAMBRICON_DENSE_ZERO_AUTO=ON`, the deployment selector
   supersedes online sampling for Cambricon Fill. It requests
   `cambricon_bang.cambricon.creation.fill.dense_zero` for qualified
-  buffers of 256 KiB through 64 MiB in all three plan lifetimes. The candidate
+  buffers of 256 KiB through 512 MiB in all three plan lifetimes. The candidate
   itself also permits 64 KiB through 256 KiB for explicit use and online races.
   The selector declines missing or unsupported implementations and requests
   requiring capture. Explicit IDs and already prepared plans retain their binding.
