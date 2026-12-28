@@ -3,7 +3,8 @@ if(NOT InfiniRT_WITH_METAX OR NOT TARGET InfiniRT::BackendRuntime OR NOT CMAKE_C
 endif()
 infiniops_add_provider_package(NAME metax_maca_ordered_rms_training ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS normalization/ordered_rms_norm normalization/ordered_rms_norm_backward
-  PRIVATE_HEADERS ../common/primary_handle.h ../stream_context.h
+    reduction/sum arithmetic/sqrt arithmetic/div_tensor
+  PRIVATE_HEADERS ../../../common/workspace.h ../common/primary_handle.h ../stream_context.h
     ../ops/normalization/residual_rms_norm/row_math.h
   SOURCES provider.cc LANGUAGES CXX CUDA_RUNTIME maca
   LINK_LIBRARIES InfiniRT::BackendRuntime)
