@@ -1,9 +1,9 @@
-#include <hip/hip_runtime.h>
-
-#include <stdexcept>
+#pragma once
+#include <cuda_runtime.h>
 
 #include "draw.h"
 
+namespace infini::ops::cuda_sampling {
 namespace {
 constexpr int kThreads = 256;
 constexpr int kItems = kDrawTile / kThreads;
@@ -148,29 +148,4 @@ __global__ void pack_scores(const float* x, const float* sorted,
 }
 }  // namespace
 
-void draw_unfiltered(void* stream, const float* logits, const float* params,
-                     int batch, int vocab, float* sums, int64_t* ids,
-                     float* report) {
-  hipStream_t s = reinterpret_cast<hipStream_t>(stream);
-  int tiles = 1 + (vocab - 1) / kDrawTile;
-  tile_sums<<<tiles * batch, kThreads, 0, s>>>(logits, vocab, tiles, sums);
-  select_token<<<batch, kThreads, 0, s>>>(logits, vocab, tiles, params, sums,
-                                          ids, report);
-  auto error = hipGetLastError();
-  if (error != hipSuccess) throw std::runtime_error(hipGetErrorString(error));
-}
-
-void score_filtered(void* stream, const float* logits, const float* sorted,
-                    const int64_t* order, const int64_t* ids,
-                    const float* total, const int64_t* count, int batch,
-                    int vocab, int candidates, float* sums, float* report,
-                    int32_t* top) {
-  hipStream_t s = reinterpret_cast<hipStream_t>(stream);
-  int tiles = 1 + (vocab - 1) / kDrawTile;
-  tile_sums<<<tiles * batch, kThreads, 0, s>>>(logits, vocab, tiles, sums);
-  pack_scores<<<batch, kThreads, 0, s>>>(logits, sorted, order, ids, total,
-                                         count, vocab, tiles, candidates, sums,
-                                         report, top);
-  auto error = hipGetLastError();
-  if (error != hipSuccess) throw std::runtime_error(hipGetErrorString(error));
-}
+}  // namespace infini::ops::cuda_sampling

@@ -1,69 +1,58 @@
-"""Opt-in checks for the standalone HCU provider (see providers/hygon_sampling)."""
+from typing import NamedTuple
 
-import ctypes as c
-import os
-
+import infini.ops
 import pytest
 import torch
 
-LIB = os.getenv("INFINI_HCU_SAMPLING_LIBRARY")
-pytestmark = pytest.mark.skipif(
-    not LIB, reason="Hygon sampling provider not configured"
-)
+from tests.utils import get_stream
 
 
-class Row(c.Structure):
-    _fields_ = [
-        ("index", c.c_int64),
-        ("temperature", c.c_float),
-        ("p", c.c_float),
-        ("k", c.c_int),
-        ("u", c.c_float),
-    ]
+class Row(NamedTuple):
+    index: int
+    temperature: float
+    p: float
+    k: int
+    u: float
 
 
-def invoke(x, rows, n, *, scored=False, deferred=False):
-    lib = c.CDLL(LIB)
-    fn = lib.infiniops_hcu_sample_async_v1 if deferred else lib.infiniops_hcu_sample_v1
-    fn.restype = c.c_char_p
-    fn.argtypes = [
-        c.c_int,
-        c.c_void_p,
-        c.c_int,
-        c.c_void_p,
-        c.c_int64,
-        c.c_int,
-        c.c_int,
-        c.POINTER(Row),
-        c.c_void_p,
-        c.c_int,
-        c.c_void_p,
-        c.c_void_p,
-    ]
-    b = len(rows)
-    ids = torch.empty(b, dtype=torch.long, device=x.device)
-    scores = torch.empty((b, 3 + n), dtype=torch.float32, pin_memory=deferred)
-    top = torch.empty((b, n), dtype=torch.int32, pin_memory=deferred)
-    err = fn(
-        x.device.index,
-        torch.cuda.current_stream().cuda_stream,
-        [torch.float32, torch.float16, torch.bfloat16].index(x.dtype),
-        x.data_ptr(),
-        *x.shape,
-        b,
-        (Row * b)(*rows),
-        ids.data_ptr(),
-        n,
-        scores.data_ptr() if n or scored else None,
-        top.data_ptr() if n else None,
-    )
-    assert not err, err
-    return ids.cpu(), scores, top
+@pytest.fixture
+def invoke(implementation_index):
+    def sample(x, rows, n, *, scored=False, direct=False):
+        b = len(rows)
+        ids = torch.empty(b, dtype=torch.long, device=x.device)
+        scores = x.new_empty((b, 3 + n), dtype=torch.float32) if scored or n else None
+        top = x.new_empty((b, n), dtype=torch.int32) if n else None
+
+        def vector(field, dtype):
+            return torch.tensor(
+                [getattr(row, field) for row in rows], dtype=dtype, device="cpu"
+            )
+
+        infini.ops.sample_from_logits(
+            x,
+            vector("k", torch.int32),
+            vector("p", torch.float32),
+            vector("temperature", torch.float32),
+            vector("u", torch.float32),
+            None if direct else vector("index", torch.int64),
+            ids,
+            scores,
+            top,
+            stream=get_stream(x.device),
+            implementation_index=implementation_index,
+        )
+        return (
+            ids.cpu(),
+            scores.cpu() if scores is not None else None,
+            top.cpu() if top is not None else None,
+        )
+
+    return sample
 
 
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32])
 @pytest.mark.parametrize("unbounded", [True, False])
-def test_sampling(dtype, unbounded):
+def test_sampling(invoke, device, dtype, unbounded):
     # Packed prompt tails, reordered rows, nucleus truncation and greedy.
     rows = [
         Row(3, 0.0, 1, 7, 0.4),
@@ -77,7 +66,7 @@ def test_sampling(dtype, unbounded):
     # Keep the top positions distinct even in BF16.
     x[:, :32] = torch.linspace(9, 5, 32)
     with torch.cuda.stream(torch.cuda.Stream()):
-        logits = x.cuda()
+        logits = x.to(device)
         ids, scores, top = invoke(logits, rows, 10)
         assert torch.equal(ids, invoke(logits, rows, 0)[0])
     for j, r in enumerate(rows):
@@ -114,22 +103,22 @@ def test_sampling(dtype, unbounded):
         torch.testing.assert_close(scores[j, 3:].double(), vals[:10], atol=2e-5, rtol=0)
 
 
-def test_greedy_ties():
+def test_greedy_ties(invoke, device):
     ids, _, top = invoke(
-        torch.zeros((1, 16), device="cuda"), [Row(0, 0, 1, 1, 0.5)], 16
+        torch.zeros((1, 16), device=device), [Row(0, 0, 1, 1, 0.5)], 16
     )
     assert ids.item() == 0 and top[0, 0] == 0
     assert len(set(top.flatten().tolist())) == 16
 
 
 @pytest.mark.parametrize("vocab", [1, 17, 1024, 1025, 151936, 262145])
-def test_temperature_only(vocab):
+def test_temperature_only(invoke, device, vocab):
     # Tile boundaries, a partial final tile, and more tiles than block lanes.
-    x = torch.zeros((5, vocab), device="cuda")
+    x = torch.zeros((5, vocab), device=device)
     rows = [
         Row(i, 0.8, 1, -1, u) for i, u in enumerate([0, 0.125, 0.5, 0.9375, 1 - 2**-24])
     ]
-    ids, report, _ = invoke(x, rows, 0, scored=True, deferred=True)
+    ids, report, _ = invoke(x, rows, 0, scored=True, direct=True)
     expected = [int(r.u * vocab) for r in rows]
     assert ids.tolist() == expected
     assert ids.tolist() == invoke(x, rows, 0)[0].tolist()
@@ -140,13 +129,15 @@ def test_temperature_only(vocab):
     assert (report[:, 2] == vocab).all()
 
 
-def test_temperature_only_packed():
-    x = torch.randn((7, 151936), generator=torch.Generator().manual_seed(619)).cuda()
+def test_temperature_only_packed(invoke, device):
+    x = torch.randn((7, 151936), generator=torch.Generator().manual_seed(619)).to(
+        device
+    )
     rows = [
         Row(i, 0.73, 1, x.shape[1], u) for i, u in [(6, 0.21), (0, 0.73), (2, 0.95)]
     ]
-    ids, report, _ = invoke(x, rows, 0, scored=True, deferred=True)
-    with_top, detailed, _ = invoke(x, rows, 3, deferred=True)
+    ids, report, _ = invoke(x, rows, 0, scored=True)
+    with_top, detailed, _ = invoke(x, rows, 3)
     assert torch.equal(ids, with_top)
     torch.testing.assert_close(report, detailed[:, :3], atol=2e-5, rtol=0)
     for i, r in enumerate(rows):
@@ -154,3 +145,11 @@ def test_temperature_only_packed():
         target = int((lp.exp().cumsum(0) <= r.u).sum())
         assert ids[i] == target
         assert abs(report[i, 0] - lp[target]) < 2e-5
+
+
+def test_reject_bad_index_on_cache_hit(invoke, device):
+    x = torch.zeros((1, 8), device=device)
+    valid = Row(0, 1, 1, 2, 0.5)
+    invoke(x, [valid], 0)
+    with pytest.raises((RuntimeError, ValueError), match="index out of bounds"):
+        invoke(x, [valid._replace(index=1)], 0)
