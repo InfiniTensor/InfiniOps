@@ -37,10 +37,11 @@ public:
 
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &) override {
-    execution_.run(static_cast<aclrtStream>(context.stream), args.input, args.other, args.out);
+    execution_.run_with_workspace(static_cast<aclrtStream>(context.stream), scratch_slot_.on(context), args.input, args.other, args.out);
   }
 
 private:
+  ascend::aclnn::EagerWorkspace scratch_slot_;
   ascend::aclnn::AddExecution<true> execution_;
 };
 

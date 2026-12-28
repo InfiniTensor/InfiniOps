@@ -30,16 +30,18 @@ public:
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &) override {
     auto stream = static_cast<aclrtStream>(context.stream);
-    submission_.run(stream, args.input, args.out);
+    submission_.run_with_workspace(stream, scratch_slot_.on(context), args.input, args.out);
   }
 
 private:
+  ascend::aclnn::EagerWorkspace scratch_slot_;
   ascend::aclnn::DescriptorExecution<CastSubmission, false> submission_;
 };
 
 // Flatten the logical iteration order. The shared dtype adapter does not
 // expose ACL_DOUBLE, so the widening conversion owns both ACL descriptors.
 class WidenFloat final : public sdk::Implementation<Contract> {
+  ascend::aclnn::EagerWorkspace eager_;
   ascend::AclTensorCache input_, output_;
   std::size_t input_bytes_, total_;
 public:
@@ -65,9 +67,9 @@ public:
                          "Ascend widening Cast query");
     if (!executor) throw std::runtime_error("Ascend widening Cast missing executor");
     const auto stream = static_cast<aclrtStream>(c.stream);
-    auto &scratch = ascend::GetWorkspacePool().Ensure(stream, bytes);
+    auto *scratch = eager_.get(c, bytes);
     if (input_bytes_) ascend::aclnn::transfer_view(c, a.input, x, false);
-    ascend::aclnn::check(aclnnCast(scratch.buf, bytes, executor, stream), "Ascend widening Cast");
+    ascend::aclnn::check(aclnnCast(scratch, bytes, executor, stream), "Ascend widening Cast");
     if (total_ > input_bytes_) ascend::aclnn::transfer_view(c, a.out, y, true);
   }
 };
@@ -75,6 +77,7 @@ public:
 // The shared dtype adapter does not describe ACL_BOOL. Both operands were
 // checked contiguous, so these explicit descriptors can use dense strides.
 class BoolCastPlan final : public sdk::Implementation<Contract> {
+  ascend::aclnn::EagerWorkspace eager_;
   static aclDataType dtype(const Tensor &t) {
     return t.dtype() == DataType::kBool ? ACL_BOOL : ascend::ToAclDtype(t.dtype());
   }
@@ -98,8 +101,8 @@ public:
                          "Ascend boolean Cast query");
     if (!executor) throw std::runtime_error("Ascend boolean Cast missing executor");
     const auto stream = static_cast<aclrtStream>(context.stream);
-    auto &scratch = ascend::GetWorkspacePool().Ensure(stream, bytes);
-    ascend::aclnn::check(aclnnCast(scratch.buf, bytes, executor, stream),
+    auto *scratch = eager_.get(context, bytes);
+    ascend::aclnn::check(aclnnCast(scratch, bytes, executor, stream),
                          "Ascend boolean Cast submission");
   }
 private:

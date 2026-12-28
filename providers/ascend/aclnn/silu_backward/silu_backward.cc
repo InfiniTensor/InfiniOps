@@ -88,6 +88,7 @@ struct Stage {
 };
 template<bool Backward>
 class Plan final : public sdk::Implementation<Op<Backward>> {
+  ascend::aclnn::EagerWorkspace eager_;
   using Args = typename Op<Backward>::Args;
   using Attrs = typename Op<Backward>::Attrs;
   aclrtContext owner_ = nullptr;
@@ -128,11 +129,11 @@ class Plan final : public sdk::Implementation<Op<Backward>> {
         result = aclnnSiluGetWorkspaceSize(inputs[0], out, &bytes, &op);
       check(result, "query promoted SiLU stage");
       if (!op) throw std::runtime_error("missing promoted SiLU executor");
-      auto &workspace = GetWorkspacePool().Ensure(stream_, bytes);
+      auto *workspace = eager_.get(c, bytes);
       pending_ = true;
-      if (kind == Kind::Cast) check(aclnnCast(workspace.buf, bytes, op, stream_), "cast SiLU operands");
-      else if (kind == Kind::Backward) check(aclnnSiluBackward(workspace.buf, bytes, op, stream_), "promoted SiLU backward");
-      else check(aclnnSilu(workspace.buf, bytes, op, stream_), "promoted SiLU forward");
+      if (kind == Kind::Cast) check(aclnnCast(workspace, bytes, op, stream_), "cast SiLU operands");
+      else if (kind == Kind::Backward) check(aclnnSiluBackward(workspace, bytes, op, stream_), "promoted SiLU backward");
+      else check(aclnnSilu(workspace, bytes, op, stream_), "promoted SiLU forward");
       return;
     }
     auto &s = stages_.at(index);
@@ -173,7 +174,7 @@ class Plan final : public sdk::Implementation<Op<Backward>> {
     check(aclSetOutputTensorAddr(s.executor, 0, s.out, out_address), "bind SiLU output");
     if (s.bytes > std::numeric_limits<std::size_t>::max())
       throw std::overflow_error("SiLU workspace size overflow");
-    auto workspace = s.bytes ? c.acquire_workspace(static_cast<std::size_t>(s.bytes)) : WorkspaceLease{};
+    auto workspace = s.bytes ? c.lease(static_cast<std::size_t>(s.bytes)) : WorkspaceLease{};
     if (s.bytes && (!workspace.data || workspace.size_in_bytes < s.bytes ||
         reinterpret_cast<std::uintptr_t>(workspace.data.get()) % 256))
       throw std::runtime_error("SiLU requires aligned workspace");
@@ -252,7 +253,7 @@ public:
         const auto bytes = static_cast<std::size_t>(a.input.numel()) * sizeof(float);
         const auto stride = (bytes + 255) & ~std::size_t(255);
         const auto size = stride * (Backward ? 3 : 2);
-        auto staging = c.acquire_workspace(size);
+        auto staging = c.lease(size);
         if (!staging.data || staging.size_in_bytes < size ||
             reinterpret_cast<std::uintptr_t>(staging.data.get()) % 256)
           throw std::runtime_error("SiLU requires aligned FP32 staging");

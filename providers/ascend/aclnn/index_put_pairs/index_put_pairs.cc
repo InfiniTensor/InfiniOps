@@ -32,6 +32,7 @@ struct StreamSync {
 };
 
 class IndexPutPairsPlan final : public sdk::Implementation<Contract> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &) override {
@@ -78,8 +79,8 @@ public:
       check(aclnnIndexPutImplGetWorkspaceSize(output.get(), indices.get(), values.get(), false, false,
                                               &bytes, &executor), "Ascend IndexPutPairs query");
       if (!executor) throw std::runtime_error("Ascend IndexPutPairs missing executor");
-      auto &scratch = GetWorkspacePool().Ensure(stream, bytes);
-      check(aclnnIndexPutImpl(scratch.buf, bytes, executor, stream), "Ascend IndexPutPairs submission");
+      auto *scratch = eager_.get(context, bytes);
+      check(aclnnIndexPutImpl(scratch, bytes, executor, stream), "Ascend IndexPutPairs submission");
       check(aclrtSynchronizeStream(stream), "Ascend IndexPutPairs completion");
     } catch (...) {
       if (aclrtSynchronizeStream(stream) != ACL_SUCCESS) std::terminate();

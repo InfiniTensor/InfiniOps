@@ -14,7 +14,7 @@ public:
 
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &) override {
-    submission_.run(static_cast<aclrtStream>(context.stream), args.input, args.out, args.out.shape());
+    submission_.run(static_cast<aclrtStream>(context.stream), args.input, args.out, args.out.shape(), &context);
   }
 
 private:

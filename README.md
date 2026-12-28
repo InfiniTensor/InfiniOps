@@ -1,5 +1,7 @@
 # InfiniOps next
 
+For RT-owned tensors, see [stream binding, workspace and graph replay](docs/RT-EXECUTION.md).
+
 ## Operator development
 
 Use the [operator guide](docs/ADDING-OPERATORS.md) to add a definition,

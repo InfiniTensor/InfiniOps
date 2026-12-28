@@ -50,8 +50,9 @@ void submit(const Context &context, const char *name, Args... args) {
   if (!executor)
     throw std::runtime_error(std::string(name) + " returned no executor");
   const auto stream = static_cast<aclrtStream>(context.stream);
-  auto &workspace = GetWorkspacePool().Ensure(stream, bytes);
-  check(Execute(workspace.buf, bytes, executor, stream), name);
+  ascend::aclnn::EagerWorkspace eager_;
+  auto *workspace = eager_.get(context, bytes);
+  check(Execute(workspace, bytes, executor, stream), name);
 }
 
 bool active_stream(const Context &context) {
@@ -238,6 +239,7 @@ private:
 };
 
 class BatchNormTrainingPlan final : public sdk::Implementation<contracts::BatchNormTraining> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   BatchNormTrainingPlan(const contracts::BatchNormTraining::Args &a,
                         const contracts::BatchNormTraining::Attrs &attrs)
@@ -266,10 +268,10 @@ public:
     PreparedAclOp inverse_std("ACLNN BatchNorm inverse standard deviation", aclnnInplaceRsqrtGetWorkspaceSize,
                               statistic);
     const auto stream = static_cast<aclrtStream>(context.stream);
-    auto &workspace = GetWorkspacePool().Ensure(stream, std::max({normalize.bytes(), add_epsilon.bytes(), inverse_std.bytes()}));
-    normalize.launch(aclnnBatchNorm, workspace.buf, stream);
-    add_epsilon.launch(aclnnInplaceAdds, workspace.buf, stream);
-    inverse_std.launch(aclnnInplaceRsqrt, workspace.buf, stream);
+    auto *workspace = eager_.get(context, std::max({normalize.bytes(), add_epsilon.bytes(), inverse_std.bytes()}));
+    normalize.launch(aclnnBatchNorm, workspace, stream);
+    add_epsilon.launch(aclnnInplaceAdds, workspace, stream);
+    inverse_std.launch(aclnnInplaceRsqrt, workspace, stream);
   }
 
 private:
@@ -281,6 +283,7 @@ private:
 };
 
 class BatchNormBackwardPlan final : public sdk::Implementation<contracts::BatchNormBackward> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   explicit BatchNormBackwardPlan(const contracts::BatchNormBackward::Args &a)
       : grad_out_(a.grad_out), input_(a.input), mean_(a.saved_mean), invstd_(a.saved_invstd),
@@ -302,7 +305,7 @@ public:
                const contracts::BatchNormBackward::Attrs &) override {
     if (!a.grad_input && !a.grad_weight && !a.grad_bias) return;
     const auto bytes = 4 * vector_bytes_ + sizeof(std::int32_t);
-    const auto scratch = context.acquire_workspace(bytes);
+    const auto scratch = context.lease(bytes);
     auto *buffer = static_cast<char *>(scratch.data.get());
     if (!buffer || scratch.size_in_bytes < bytes || reinterpret_cast<std::uintptr_t>(buffer) % 32)
       throw std::runtime_error("Ascend BatchNorm backward requires aligned device scratch");
@@ -327,8 +330,8 @@ public:
         sum_dy, sum_dy_xmu, grad_weight, grad_bias);
     const auto stream = static_cast<aclrtStream>(context.stream);
     if (!a.grad_input) {
-      auto &workspace = GetWorkspacePool().Ensure(stream, reduce.bytes());
-      reduce.launch(aclnnBatchNormReduceBackward, workspace.buf, stream);
+      auto *workspace = eager_.get(context, reduce.bytes());
+      reduce.launch(aclnnBatchNormReduceBackward, workspace, stream);
       return;
     }
     auto *counter = counter_.get(buffer + 4 * vector_bytes_);
@@ -337,10 +340,10 @@ public:
                        counter, count_.get());
     PreparedAclOp apply("ACLNN BatchNorm input gradient", aclnnBatchNormElemtBackwardGetWorkspaceSize,
         dy, input, mean, invstd, weight, sum_dy, sum_dy_xmu, counter, grad_input_->get(*a.grad_input));
-    auto &workspace = GetWorkspacePool().Ensure(stream, std::max({reduce.bytes(), fill.bytes(), apply.bytes()}));
-    reduce.launch(aclnnBatchNormReduceBackward, workspace.buf, stream);
-    fill.launch(aclnnInplaceFillScalar, workspace.buf, stream);
-    apply.launch(aclnnBatchNormElemtBackward, workspace.buf, stream);
+    auto *workspace = eager_.get(context, std::max({reduce.bytes(), fill.bytes(), apply.bytes()}));
+    reduce.launch(aclnnBatchNormReduceBackward, workspace, stream);
+    fill.launch(aclnnInplaceFillScalar, workspace, stream);
+    apply.launch(aclnnBatchNormElemtBackward, workspace, stream);
   }
 
 private:
@@ -374,6 +377,7 @@ private:
 };
 
 class MaxPoolBackwardPlan final : public sdk::Implementation<contracts::MaxPool2dBackward> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   MaxPoolBackwardPlan(const contracts::MaxPool2dBackward::Args &a,
                       const contracts::MaxPool2dBackward::Attrs &attrs)
@@ -385,7 +389,7 @@ public:
   void execute(const Context &context, const contracts::MaxPool2dBackward::Args &a,
                const contracts::MaxPool2dBackward::Attrs &attrs) override {
     const auto extent = a.indices.numel() * sizeof(std::int32_t);
-    const auto scratch = context.acquire_workspace(extent);
+    const auto scratch = context.lease(extent);
     if (!scratch.data || scratch.size_in_bytes < extent)
       throw std::runtime_error("Ascend MaxPool2d backward could not allocate index workspace");
     auto *staged = staged_indices_.get(scratch.data.get());
@@ -395,9 +399,9 @@ public:
         grad_out_.get(a.grad_out), input_.get(a.input), staged, kernel_.get(), stride_.get(), padding_.get(),
         dilation_.get(), attrs.ceil_mode, grad_input_.get(a.grad_input));
     const auto stream = static_cast<aclrtStream>(context.stream);
-    auto &workspace = GetWorkspacePool().Ensure(stream, std::max(convert.bytes(), backward.bytes()));
-    convert.launch(aclnnCast, workspace.buf, stream);
-    backward.launch(aclnnMaxPool2dWithIndicesBackward, workspace.buf, stream);
+    auto *workspace = eager_.get(context, std::max(convert.bytes(), backward.bytes()));
+    convert.launch(aclnnCast, workspace, stream);
+    backward.launch(aclnnMaxPool2dWithIndicesBackward, workspace, stream);
   }
 
 private:

@@ -29,10 +29,11 @@ Desc bind(const Tensor &t) {
   uint64_t bytes=0; aclOpExecutor *executor=nullptr; \
   check(op##GetWorkspaceSize(__VA_ARGS__, &bytes, &executor), #op " query"); \
   if (!executor) throw std::runtime_error(#op " returned no executor"); \
-  auto &scratch=GetWorkspacePool().Ensure(stream, bytes); \
-  check(op(scratch.buf,bytes,executor,stream), #op " submission"); \
+  auto *scratch = eager_.get(ctx, bytes); \
+  check(op(scratch,bytes,executor,stream), #op " submission"); \
 } while(false)
-void cast(aclrtStream stream, aclTensor *in, aclTensor *out, aclDataType type) {
+void cast(ascend::aclnn::EagerWorkspace &eager_, const Context &ctx, aclTensor *in, aclTensor *out, aclDataType type) {
+  auto stream = static_cast<aclrtStream>(ctx.stream);
   SUBMIT(aclnnCast, in, type, out);
 }
 std::size_t scratch_bytes(const Tensor &input, unsigned full, unsigned vectors) {
@@ -124,6 +125,7 @@ public:
   }
 };
 class Forward final : public sdk::Implementation<F> {
+  ascend::aclnn::EagerWorkspace eager_;
   Pending pending_;
   std::size_t bytes_;
 public:
@@ -148,9 +150,9 @@ public:
     pending_.reserve();
     auto invocation = std::make_unique<Invocation>();
     try {
-      if(promoted){cast(stream,ix.get(),ox.get(),ACL_FLOAT);if(w)cast(stream,iw.get(),ow.get(),ACL_FLOAT);if(b)cast(stream,ib.get(),ob.get(),ACL_FLOAT);}
+      if(promoted){cast(eager_,ctx,ix.get(),ox.get(),ACL_FLOAT);if(w)cast(eager_,ctx,iw.get(),ow.get(),ACL_FLOAT);if(b)cast(eager_,ctx,ib.get(),ob.get(),ACL_FLOAT);}
       SUBMIT(aclnnLayerNorm,ox.get(),shape.get(),ow.get(),ob.get(),at.eps,oo.get(),mean.get(),rstd.get());
-      if(promoted)cast(stream,oo.get(),yo.get(),ACL_BF16);
+      if(promoted)cast(eager_,ctx,oo.get(),yo.get(),ACL_BF16);
       invocation->tensors.push_back(std::move(ix));
       invocation->tensors.push_back(std::move(ox));
       invocation->tensors.push_back(std::move(oo));
@@ -170,6 +172,7 @@ public:
   }
 };
 class Backward final : public sdk::Implementation<B> {
+  ascend::aclnn::EagerWorkspace eager_;
   Pending pending_;
   std::size_t bytes_;
 public:
@@ -198,9 +201,9 @@ public:
     pending_.reserve();
     auto invocation = std::make_unique<Invocation>();
     try {
-      if(promoted){cast(stream,ix.get(),ox.get(),ACL_FLOAT);cast(stream,idy.get(),ody.get(),ACL_FLOAT);if(w)cast(stream,iw.get(),ow.get(),ACL_FLOAT);}
+      if(promoted){cast(eager_,ctx,ix.get(),ox.get(),ACL_FLOAT);cast(eager_,ctx,idy.get(),ody.get(),ACL_FLOAT);if(w)cast(eager_,ctx,iw.get(),ow.get(),ACL_FLOAT);}
       SUBMIT(aclnnLayerNormBackward,ody.get(),ox.get(),shape.get(),mean.get(),rs.get(),ow.get(),nullptr,mask.get(),odx.get(),odw.get(),odb.get());
-      if(promoted){if(dx)cast(stream,odx.get(),idx.get(),ACL_BF16);if(dw)cast(stream,odw.get(),idw.get(),ACL_BF16);if(db)cast(stream,odb.get(),idb.get(),ACL_BF16);}
+      if(promoted){if(dx)cast(eager_,ctx,odx.get(),idx.get(),ACL_BF16);if(dw)cast(eager_,ctx,odw.get(),idw.get(),ACL_BF16);if(db)cast(eager_,ctx,odb.get(),idb.get(),ACL_BF16);}
       invocation->tensors.push_back(std::move(ix));
       invocation->tensors.push_back(std::move(ox));
       invocation->tensors.push_back(std::move(idy));

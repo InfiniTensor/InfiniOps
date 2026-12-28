@@ -88,7 +88,8 @@ public:
 
   template <class NeedsInputCopy>
   void run(typename Backend::Stream cuda_stream, const Tensor &input,
-           const Tensor &out, NeedsInputCopy needs_input_copy) const {
+           const Tensor &out, NeedsInputCopy needs_input_copy,
+           const Context *context = nullptr) const {
     if (output_size_ == 0) {
       return;
     }
@@ -115,7 +116,10 @@ public:
           bool input_contiguous = is_input_contiguous_;
 
           if (needs_input_copy()) {
-            auto *input_copy = reinterpret_cast<T *>(snapshot.Allocate(output_size_ * sizeof(T)));
+            const auto bytes = output_size_ * sizeof(T);
+            auto *input_copy = context && scratch_.bind(*context, bytes, alignof(T))
+                                   ? static_cast<T *>(scratch_.data())
+                                   : reinterpret_cast<T *>(snapshot.Allocate(bytes));
             ReluKernel<Backend::kDeviceType, T, kBlockSize>
                 <<<grid, block, 0, cuda_stream>>>(
                     input_copy, input_ptr, d_out_shape_, d_input_shape_,
@@ -139,6 +143,7 @@ public:
   }
 
 private:
+  mutable PlanScratch scratch_;
   Tensor::Size ndim_, output_size_;
   DataType out_type_;
   bool is_input_contiguous_, is_out_contiguous_;

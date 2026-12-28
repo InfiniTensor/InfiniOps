@@ -15,7 +15,7 @@ class Slots {
   WorkspaceLease lease_;
 public:
   Slots(const Context &c, std::size_t bytes, std::size_t slots)
-      : pitch_((bytes + 255) & ~std::size_t{255}), lease_(c.acquire_workspace(slots * pitch_)) {
+      : pitch_((bytes + 255) & ~std::size_t{255}), lease_(c.lease(slots * pitch_)) {
     if (!lease_.data || lease_.size_in_bytes < pitch_ * slots)
       throw std::runtime_error("insufficient Ascend vision workspace");
   }

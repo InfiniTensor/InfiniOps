@@ -20,6 +20,7 @@ using Contract = contracts::Take;
 constexpr auto device = Device::Type::kAscend;
 
 class TakePlan final : public sdk::Implementation<Contract> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   explicit TakePlan(const Contract::Args &args)
       : input_({static_cast<int64_t>(args.input.numel())}, ascend::ToAclDtype(args.input.dtype()), nullptr),
@@ -38,8 +39,8 @@ public:
           "prepare Ascend Take");
     if (!executor)
       throw std::runtime_error("Ascend Take did not return an executor");
-    auto &workspace = ascend::GetWorkspacePool().Ensure(stream, bytes);
-    check(aclnnGatherNd(workspace.buf, bytes, executor, stream), "submit Ascend Take");
+    auto *workspace = eager_.get(context, bytes);
+    check(aclnnGatherNd(workspace, bytes, executor, stream), "submit Ascend Take");
   }
 
 private:

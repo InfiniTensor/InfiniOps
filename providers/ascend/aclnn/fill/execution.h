@@ -46,31 +46,32 @@ private:
 // its validation policy so the legacy launch keeps its existing assertions.
 template <typename Validation>
 class FillOutput {
+  mutable EagerWorkspace eager_;
 public:
   explicit FillOutput(const Tensor &out) : out_(out) {}
 
-  void scalar(aclrtStream stream, aclScalar *value, const Tensor &out) const {
+  void scalar(aclrtStream stream, aclScalar *value, const Tensor &out, const Context *ctx = nullptr) const {
     if (!out.numel())
       return;
     submit<aclnnInplaceFillScalarGetWorkspaceSize, aclnnInplaceFillScalar>(
-        stream, value, out, "aclnnInplaceFillScalarGetWorkspaceSize",
+        ctx, stream, value, out, "aclnnInplaceFillScalarGetWorkspaceSize",
         "aclnnInplaceFillScalar");
   }
 
   void tensor(aclrtStream stream, AclTensorCache &value_cache,
-              const Tensor &value, const Tensor &out) const {
+              const Tensor &value, const Tensor &out, const Context *ctx = nullptr) const {
     if (!out.numel())
       return;
     auto *input = value_cache.get(const_cast<void *>(value.data()));
     Validation::descriptor(input);
     submit<aclnnInplaceFillTensorGetWorkspaceSize, aclnnInplaceFillTensor>(
-        stream, input, out, "aclnnInplaceFillTensorGetWorkspaceSize",
+        ctx, stream, input, out, "aclnnInplaceFillTensorGetWorkspaceSize",
         "aclnnInplaceFillTensor");
   }
 
 private:
   template <auto Query, auto Execute, typename Value>
-  void submit(aclrtStream stream, Value *value, const Tensor &out,
+  void submit(const Context *ctx, aclrtStream stream, Value *value, const Tensor &out,
               const char *query_name, const char *execute_name) const {
     auto *output = out_.get(const_cast<void *>(out.data()));
     Validation::descriptor(output);
@@ -79,8 +80,8 @@ private:
     const auto status = Query(output, value, &bytes, &executor);
     Validation::status(status, query_name);
     Validation::executor(executor);
-    auto &workspace = GetWorkspacePool().Ensure(stream, bytes);
-    Validation::status(Execute(workspace.buf, bytes, executor, stream), execute_name);
+    auto *workspace = eager_.get(ctx, stream, bytes);
+    Validation::status(Execute(workspace, bytes, executor, stream), execute_name);
   }
 
   mutable AclTensorCache out_;

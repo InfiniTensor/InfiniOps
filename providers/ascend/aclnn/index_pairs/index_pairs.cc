@@ -33,11 +33,12 @@ struct StreamSync {
   std::uint64_t bytes = 0; aclOpExecutor *executor = nullptr; \
   check(op##GetWorkspaceSize(__VA_ARGS__, &bytes, &executor), #op " query"); \
   if (!executor) throw std::runtime_error(#op " returned no executor"); \
-  auto &workspace = GetWorkspacePool().Ensure(stream, bytes); \
-  check(op(workspace.buf, bytes, executor, stream), #op " submission"); \
+  auto *workspace = eager_.get(context, bytes); \
+  check(op(workspace, bytes, executor, stream), #op " submission"); \
 } while(false)
 
 class IndexPairsPlan final : public sdk::Implementation<Contract> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   explicit IndexPairsPlan(const Contract::Args &args) : bytes_(args.out.numel() * 16) {}
   std::size_t workspace_size_in_bytes() const override { return bytes_; }

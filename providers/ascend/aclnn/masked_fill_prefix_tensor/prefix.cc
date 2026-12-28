@@ -25,6 +25,7 @@ std::vector<std::int64_t> mask_shape(const Contract::Args &args) {
 }
 
 class PrefixPlan final : public sdk::Implementation<Contract> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   explicit PrefixPlan(const Contract::Args &args)
       : input_(args.input), mask_(mask_shape(args), ACL_BOOL, nullptr),
@@ -49,8 +50,8 @@ public:
       check(aclnnSWhereGetWorkspaceSize(mask, value, input, scratch_descriptor.get(), &bytes, &executor),
             "Ascend MaskedFillPrefixTensor query");
       if (!executor) throw std::runtime_error("Ascend MaskedFillPrefixTensor missing executor");
-      auto &scratch = GetWorkspacePool().Ensure(stream, bytes);
-      check(aclnnSWhere(scratch.buf, bytes, executor, stream), "Ascend MaskedFillPrefixTensor selection");
+      auto *scratch = eager_.get(context, bytes);
+      check(aclnnSWhere(scratch, bytes, executor, stream), "Ascend MaskedFillPrefixTensor selection");
       check(aclrtMemcpyAsync(const_cast<void *>(args.out.data()), bytes_, context.workspace, bytes_,
                              ACL_MEMCPY_DEVICE_TO_DEVICE, stream), "Ascend MaskedFillPrefixTensor copy");
       check(aclrtSynchronizeStream(stream), "Ascend MaskedFillPrefixTensor completion");

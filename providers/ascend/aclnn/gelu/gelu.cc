@@ -18,10 +18,11 @@ constexpr auto device=Device::Type::kAscend;
   uint64_t bytes=0; aclOpExecutor *executor=nullptr; \
   check(op##GetWorkspaceSize(__VA_ARGS__, &bytes, &executor), #op " query"); \
   if (!executor) throw std::runtime_error(#op " returned no executor"); \
-  auto &scratch=GetWorkspacePool().Ensure(stream, bytes); \
-  check(op(scratch.buf,bytes,executor,stream), #op " submission"); \
+  auto *scratch = eager_.get(c, bytes); \
+  check(op(scratch,bytes,executor,stream), #op " submission"); \
 } while(false)
 class Forward final:public sdk::Implementation<F>{
+  ascend::aclnn::EagerWorkspace eager_;
   AclTensorCache x_,y_;
 public:
   explicit Forward(const F::Args &a):x_(a.input),y_(a.out){}
@@ -32,6 +33,7 @@ public:
   }
 };
 class Backward final:public sdk::Implementation<B>{
+  ascend::aclnn::EagerWorkspace eager_;
   AclTensorCache dy_,x_,dx_;
 public:
   explicit Backward(const B::Args &a):dy_(a.grad_output),x_(a.input),dx_(a.grad_input){}

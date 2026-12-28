@@ -32,8 +32,9 @@ void submit(const Context &c, const char *name, Args... args) {
   aclnn::check(Query(args..., &bytes, &executor), name);
   if (!executor) throw std::runtime_error(std::string(name) + " returned no executor");
   const auto stream = static_cast<aclrtStream>(c.stream);
-  auto &scratch = GetWorkspacePool().Ensure(stream, bytes);
-  aclnn::check(Run(scratch.buf, bytes, executor, stream), name);
+  ascend::aclnn::EagerWorkspace eager_;
+  auto *scratch = eager_.get(c, bytes);
+  aclnn::check(Run(scratch, bytes, executor, stream), name);
 }
 
 inline auto axes(const Shape &v) {
@@ -73,7 +74,7 @@ public:
     }
     const auto bytes = count * (type == ACL_INT64 || type == ACL_DOUBLE ? 8u :
                                 type == ACL_FLOAT16 || type == ACL_BF16 ? 2u : 4u);
-    lease_ = c.acquire_workspace(bytes);
+    lease_ = c.lease(bytes);
     if (!lease_.data || lease_.size_in_bytes < bytes)
       throw std::runtime_error("Ascend conversion needs device scratch");
     descriptor_.reset(aclCreateTensor(shape_.data(), shape_.size(), type, stride.data(), 0,

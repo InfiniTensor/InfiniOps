@@ -9,6 +9,9 @@ class Plan final : public sdk::Implementation<Contract> {
   cat::Layout layout_;
 public:
   Plan(const Contract::Args &args, const Contract::Attrs &attrs) : layout_(args, attrs) {}
+  // Captures only device-to-device submissions. The prepared layout stores
+  // offsets, and the graph owner retains the fixed input/output bindings.
+  bool capture_safe() const override { return true; }
   void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) override {
     layout_.execute(static_cast<cat::rt::Stream>(ctx.stream), args, cat::copy_rows);
   }

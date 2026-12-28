@@ -18,6 +18,7 @@ using Op = contracts::DivTensor;
 constexpr auto device = Device::Type::kAscend;
 
 struct Impl final : sdk::Implementation<Op> {
+  ascend::aclnn::EagerWorkspace eager_;
   static std::string provider_id() { return std::string("ascend.aclnn.div_tensor:").append(Op::hash); }
 
   static Support supports(const Context &context, const Args &args, const Attrs &) {
@@ -49,9 +50,9 @@ struct Impl final : sdk::Implementation<Op> {
     check(status, "Ascend DivTensor query");
     if (!executor) throw std::runtime_error("Ascend DivTensor missing executor");
     const auto stream = static_cast<aclrtStream>(context.stream);
-    auto &scratch = GetWorkspacePool().Ensure(stream, bytes);
-    check(alias ? aclnnInplaceDiv(scratch.buf, bytes, executor, stream)
-                : aclnnDiv(scratch.buf, bytes, executor, stream),
+    auto *scratch = eager_.get(context, bytes);
+    check(alias ? aclnnInplaceDiv(scratch, bytes, executor, stream)
+                : aclnnDiv(scratch, bytes, executor, stream),
           "Ascend DivTensor submission");
   }
 

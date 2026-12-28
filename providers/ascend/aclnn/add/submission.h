@@ -51,7 +51,12 @@ public:
 
   static int submit(aclrtStream stream, std::uint64_t bytes, aclOpExecutor *executor) {
     auto &workspace = Backend::workspace(stream, bytes);
-    return aclnnAdd(workspace.buf, bytes, executor, stream);
+    return submit_with_workspace(stream, workspace.buf, bytes, executor);
+  }
+
+  static int submit_with_workspace(aclrtStream stream, void *workspace, std::uint64_t bytes,
+                                   aclOpExecutor *executor) {
+    return aclnnAdd(workspace, bytes, executor, stream);
   }
 
   mutable typename Backend::TensorCache input, other, out;

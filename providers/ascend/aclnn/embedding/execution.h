@@ -15,6 +15,7 @@ namespace infini::ops::ascend::aclnn {
 // executors retain their descriptors and must be rebound to each live address.
 template <bool Checked>
 class EmbeddingExecution {
+  mutable EagerWorkspace eager_;
 public:
   EmbeddingExecution(const Tensor &input, const Tensor &weight, const Tensor &out)
       : input_(input), weight_(weight), out_(out) {}
@@ -28,7 +29,7 @@ public:
   }
 
   void run(aclrtStream stream, const Tensor &input, const Tensor &weight,
-           const Tensor &out, std::optional<double> max_norm, double norm_type) const {
+           const Tensor &out, std::optional<double> max_norm, double norm_type, const Context *ctx = nullptr) const {
     auto *weight_data = const_cast<void *>(weight.data());
     auto *input_data = const_cast<void *>(input.data());
     auto *out_data = const_cast<void *>(out.data());
@@ -58,11 +59,11 @@ public:
       aclSetOutputTensorAddr(gather_, 0, output, out_data);
     }
 
-    auto &arena = GetWorkspacePool().Ensure(stream, std::max(renorm_bytes_, gather_bytes_));
+    auto *arena = eager_.get(ctx, stream, std::max(renorm_bytes_, gather_bytes_));
     if (max_norm)
-      validate(aclnnEmbeddingRenorm(arena.buf, renorm_bytes_, renorm_, stream),
+      validate(aclnnEmbeddingRenorm(arena, renorm_bytes_, renorm_, stream),
                "`aclnnEmbeddingRenorm` failed");
-    validate(aclnnEmbedding(arena.buf, gather_bytes_, gather_, stream),
+    validate(aclnnEmbedding(arena, gather_bytes_, gather_, stream),
              "`aclnnEmbedding` failed");
   }
 

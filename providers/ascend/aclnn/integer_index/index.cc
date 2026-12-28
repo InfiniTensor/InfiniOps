@@ -25,15 +25,16 @@ bool active(const Context &ctx) {
 }
 
 template <class Launch>
-void submit(const Context &ctx, uint64_t bytes, aclOpExecutor *exec, Launch launch,
+void submit(ascend::aclnn::EagerWorkspace &eager_, const Context &ctx, uint64_t bytes, aclOpExecutor *exec, Launch launch,
             const char *label) {
   if (!exec) throw std::runtime_error(std::string(label) + " returned no executor");
   const auto stream = static_cast<aclrtStream>(ctx.stream);
-  auto &scratch = GetWorkspacePool().Ensure(stream, bytes);
-  check(launch(scratch.buf, bytes, exec, stream), label);
+  auto *scratch = eager_.get(ctx, bytes);
+  check(launch(scratch, bytes, exec, stream), label);
 }
 
 class FloorPlan final : public sdk::Implementation<Divide> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   FloorPlan(const Divide::Args &a, const Divide::Attrs &at)
       : input_(a.input), output_(a.out), divisor_(at.divisor),
@@ -48,7 +49,7 @@ public:
     check(aclnnFloorDividesGetWorkspaceSize(bind(input_, a.input), scalar_.get(),
                                            bind(output_, a.out), &bytes, &exec),
           "aclnnFloorDivides query");
-    submit(ctx, bytes, exec, aclnnFloorDivides, "aclnnFloorDivides");
+    submit(eager_, ctx, bytes, exec, aclnnFloorDivides, "aclnnFloorDivides");
   }
 
 private:
@@ -58,6 +59,7 @@ private:
 };
 
 class SortPlan final : public sdk::Implementation<Sort> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   explicit SortPlan(const Sort::Args &a)
       : input_(a.input), values_(a.values), indices_(a.indices) {}
@@ -69,7 +71,7 @@ public:
     check(aclnnSortGetWorkspaceSize(bind(input_, a.input), true, 0, at.descending,
                                     bind(values_, a.values), bind(indices_, a.indices),
                                     &bytes, &exec), "aclnnSort query");
-    submit(ctx, bytes, exec, aclnnSort, "aclnnSort");
+    submit(eager_, ctx, bytes, exec, aclnnSort, "aclnnSort");
   }
 
 private:

@@ -45,7 +45,7 @@ public:
     if (ctx.stream != stream_ || aclrtGetCurrentContext(&current) != ACL_SUCCESS ||
         current != owner_)
       throw std::invalid_argument("Ascend cached attention requires its original stream and CANN context");
-    submission_->RunChecked(args.q, args.k_cache, args.v_cache, args.cache_seqlens,
+    submission_->RunChecked(ctx, args.q, args.k_cache, args.v_cache, args.cache_seqlens,
                             args.block_table, page_ids_, attrs.logical_kv_upper_bound,
                             attrs.softmax_scale, args.out, stream_);
   }

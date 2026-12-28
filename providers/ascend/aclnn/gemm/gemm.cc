@@ -77,7 +77,7 @@ public:
     check(aclSetInputTensorAddr(executor_, with_self ? 1 : 0, tensors.a, a), "bind GEMM left matrix");
     check(aclSetInputTensorAddr(executor_, with_self ? 2 : 1, tensors.b, b), "bind GEMM right matrix");
     check(aclSetOutputTensorAddr(executor_, 0, tensors.out, y), "bind GEMM output");
-    check(submission_.launch(stream_, bytes_, executor_), "submit ACLNN GEMM");
+    check(submission_.launch(stream_, bytes_, executor_, &context), "submit ACLNN GEMM");
   }
 
 private:
@@ -100,6 +100,7 @@ class VisionWeightGradient final : public sdk::Implementation<Contract> {
 
   aclrtContext owner_;
   aclrtStream stream_;
+  ascend::aclnn::EagerWorkspace packed_input_;
   GemmPlan direct_, contiguous_;
 
 public:
@@ -133,10 +134,9 @@ public:
       throw std::invalid_argument("Ascend GEMM packing requires the original stream and context");
     // A separate stream-local slot survives scratch use by both ACLNN calls.
     // Always refresh it, even when the bound source address did not change.
-    auto &slot = ascend::GetWorkspacePool().Ensure(stream_, 1152 * 4096 * 2, "gemm.vision.left");
-    const auto next = packed(args, slot.buf);
+    const auto next = packed(args, packed_input_.get(ctx, 1152 * 4096 * 2, "gemm.vision.left"));
     ascend::aclnn::CopyExecution<true> copy(args.a, next.a);
-    copy.run(stream_, args.a, next.a);
+    copy.run(stream_, args.a, next.a, &ctx);
     contiguous_.execute(ctx, next, attrs);
   }
 };

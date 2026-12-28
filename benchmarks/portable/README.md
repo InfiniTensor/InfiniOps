@@ -60,3 +60,13 @@ stream completion are timed. Work performed inside the call, including scratch
 allocation and internal transfers, contributes to the measurement. Synchronization
 overhead dominates many small cases. Retain `measure` for steady-state throughput.
 Use a fixed card for both versions of each paired experiment.
+
+## Stream-bound workspace validation
+
+With InfiniRT managed API level 2, configure the standalone benchmark with
+`-DINFINIOPS_BENCH_MANAGED=ON`. Run the same native validation command
+twice, first with `INFINIOPS_BENCH_MANAGED=0` (the default), then with
+`INFINIOPS_BENCH_MANAGED=1`. The second pass binds an on-demand RT
+workspace allocator to the existing explicit stream. The input fixtures
+and result checks stay the same. This exercises provider workspace use.
+Run `tests/rt` separately for managed tensor lifetime and cross-stream tests.

@@ -98,6 +98,7 @@ public:
 };
 
 template <class C> class Plan final : public sdk::Implementation<C> {
+  ascend::aclnn::EagerWorkspace eager_;
   Descriptor x_, y_, z_, mask_;
 public:
   explicit Plan(const typename C::Args &a)
@@ -113,8 +114,8 @@ public:
     aclOpExecutor *exec = nullptr;
     auto submit = [&](auto launch, const char *name) {
       if (!exec) throw std::runtime_error(std::string(name) + " missing executor");
-      auto &scratch = GetWorkspacePool().Ensure(stream, bytes);
-      check(launch(scratch.buf, bytes, exec, stream), name);
+      auto *scratch = eager_.get(ctx, bytes);
+      check(launch(scratch, bytes, exec, stream), name);
     };
     if constexpr (std::is_same_v<C, Where>) {
       check(aclnnSWhereGetWorkspaceSize(mask_.get(a.mask), x, y, z, &bytes, &exec),

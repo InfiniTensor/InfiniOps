@@ -12,6 +12,7 @@ namespace infini::ops::ascend::aclnn {
 // Submission order, repeatable executor bindings and staging come from the
 // fixed 1ca4777 Ascend SiluAndMul implementation.
 class SiluAndMulSubmission {
+  mutable EagerWorkspace staging_, eager_;
 public:
   SiluAndMulSubmission(const Tensor &input, const Tensor &out, bool checked = false)
       : input_(input), out_(out), checked_(checked), needs_copy_(!out.IsContiguous()),
@@ -28,7 +29,7 @@ public:
   }
 
   void run(aclrtStream stream, const Tensor &input, const Tensor &out,
-           Tensor::ShapeView prepared_out_shape) const {
+           Tensor::ShapeView prepared_out_shape, const Context *ctx = nullptr) const {
     auto *input_address = const_cast<void *>(input.data());
     auto *out_address = const_cast<void *>(out.data());
     auto *t_input = input_.get(input_address);
@@ -39,13 +40,13 @@ public:
       throw std::runtime_error("Ascend packed SiLU could not bind its tensor descriptors");
 
     if (needs_copy_) {
-      auto &staging = GetWorkspacePool().Ensure(stream, staging_bytes_, "silu_and_mul_output");
+      auto *staging = staging_.get(ctx, stream, staging_bytes_, "silu_and_mul_output");
       if (!staging_cache_) {
         std::vector<int64_t> shape(prepared_out_shape.begin(), prepared_out_shape.end());
-        staging_cache_.emplace(shape, ToAclDtype(staging_dtype_), staging.buf);
+        staging_cache_.emplace(shape, ToAclDtype(staging_dtype_), staging);
       }
-      t_swiglu_out = staging_cache_->get(staging.buf);
-      swiglu_out_address = staging.buf;
+      t_swiglu_out = staging_cache_->get(staging);
+      swiglu_out_address = staging;
     }
 
     if (!swiglu_exec_) {
@@ -62,8 +63,8 @@ public:
       verify(aclSetInputTensorAddr(swiglu_exec_, 0, t_input, input_address), "bind Ascend packed SiLU input");
       verify(aclSetOutputTensorAddr(swiglu_exec_, 0, t_swiglu_out, swiglu_out_address), "bind Ascend packed SiLU output");
     }
-    auto &arena = GetWorkspacePool().Ensure(stream, swiglu_bytes_);
-    verify(aclnnSwiGlu(arena.buf, swiglu_bytes_, swiglu_exec_, stream), "submit Ascend packed SiLU");
+    auto *arena = eager_.get(ctx, stream, swiglu_bytes_);
+    verify(aclnnSwiGlu(arena, swiglu_bytes_, swiglu_exec_, stream), "submit Ascend packed SiLU");
 
     if (needs_copy_) {
       if (!copy_exec_) {
@@ -73,8 +74,8 @@ public:
         aclSetInputTensorAddr(copy_exec_, 0, t_out, out_address);
         aclSetInputTensorAddr(copy_exec_, 1, t_swiglu_out, swiglu_out_address);
       }
-      auto &copy_arena = GetWorkspacePool().Ensure(stream, copy_bytes_);
-      aclnnInplaceCopy(copy_arena.buf, copy_bytes_, copy_exec_, stream);
+      auto *copy_arena = eager_.get(ctx, stream, copy_bytes_);
+      aclnnInplaceCopy(copy_arena, copy_bytes_, copy_exec_, stream);
     }
   }
 

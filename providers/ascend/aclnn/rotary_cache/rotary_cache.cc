@@ -47,8 +47,8 @@ AclScalar scalar(const void *value, aclDataType type) {
   std::uint64_t bytes = 0; aclOpExecutor *executor = nullptr; \
   check(op##GetWorkspaceSize(__VA_ARGS__, &bytes, &executor), #op "GetWorkspaceSize"); \
   if (!executor) throw std::runtime_error(#op " returned no executor"); \
-  auto &workspace = GetWorkspacePool().Ensure(stream, bytes); \
-  check(op(workspace.buf, bytes, executor, stream), #op); \
+  auto *workspace = eager_.get(ctx, bytes); \
+  check(op(workspace, bytes, executor, stream), #op); \
 } while (false)
 
 bool scratch_size(const Tensor &out, std::size_t &bytes) {
@@ -60,6 +60,7 @@ bool scratch_size(const Tensor &out, std::size_t &bytes) {
   return true;
 }
 class Plan final : public sdk::Implementation<Contract> {
+  ascend::aclnn::EagerWorkspace eager_;
   std::size_t bytes_;
 public:
   explicit Plan(const Contract::Args &a) {

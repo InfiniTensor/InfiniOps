@@ -26,9 +26,9 @@ public:
     return aclnnBatchMatMulGetWorkspaceSize(tensors.a, tensors.b, tensors.out, 0, bytes, executor);
   }
 
-  int launch(aclrtStream stream, std::uint64_t bytes, aclOpExecutor *executor) const {
-    auto &workspace = GetWorkspacePool().Ensure(stream, bytes);
-    return aclnnBatchMatMul(workspace.buf, bytes, executor, stream);
+  int launch(aclrtStream stream, std::uint64_t bytes, aclOpExecutor *executor,
+             const Context *ctx = nullptr) const {
+    return aclnnBatchMatMul(eager_.get(ctx, stream, bytes), bytes, executor, stream);
   }
 };
 

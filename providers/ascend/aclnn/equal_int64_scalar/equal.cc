@@ -18,6 +18,7 @@ using Contract = contracts::EqualInt64Scalar;
 constexpr auto device = Device::Type::kAscend;
 
 class EqualityPlan final : public sdk::Implementation<Contract> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   EqualityPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : input_(args.input),
@@ -42,8 +43,8 @@ public:
     if (!executor)
       throw std::runtime_error("Ascend EqualInt64Scalar missing executor");
     const auto stream = static_cast<aclrtStream>(context.stream);
-    auto &scratch = GetWorkspacePool().Ensure(stream, bytes);
-    check(aclnnEqScalar(scratch.buf, bytes, executor, stream),
+    auto *scratch = eager_.get(context, bytes);
+    check(aclnnEqScalar(scratch, bytes, executor, stream),
           "Ascend EqualInt64Scalar submission");
   }
 

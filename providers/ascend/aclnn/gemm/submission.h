@@ -7,6 +7,9 @@
 namespace infini::ops::ascend::aclnn {
 
 class GemmSubmission {
+protected:
+  mutable EagerWorkspace eager_;
+
 public:
   struct Tensors {
     aclTensor *self;
@@ -60,10 +63,11 @@ public:
                                      alpha_scalar_, tensors.out, 0, bytes, executor);
   }
 
-  int launch(aclrtStream stream, std::uint64_t bytes, aclOpExecutor *executor) const {
-    auto &workspace = GetWorkspacePool().Ensure(stream, bytes);
-    return batched_ ? aclnnBaddbmm(workspace.buf, bytes, executor, stream)
-                    : aclnnAddmm(workspace.buf, bytes, executor, stream);
+  int launch(aclrtStream stream, std::uint64_t bytes, aclOpExecutor *executor,
+             const Context *ctx = nullptr) const {
+    auto *workspace = eager_.get(ctx, stream, bytes);
+    return batched_ ? aclnnBaddbmm(workspace, bytes, executor, stream)
+                    : aclnnAddmm(workspace, bytes, executor, stream);
   }
 
 private:

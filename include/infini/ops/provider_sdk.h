@@ -428,11 +428,7 @@ public:
       run(context, args);
       return;
     }
-    if (!context.acquire_workspace)
-      throw std::invalid_argument("no workspace allocator in context");
-    auto lease = context.acquire_workspace(bytes);
-    if (!lease.data || lease.size_in_bytes < bytes)
-      throw std::invalid_argument("workspace allocator returned short lease");
+    auto lease = context.lease(bytes);
     auto invocation = context;
     invocation.workspace = lease.data.get();
     invocation.workspace_size_in_bytes = lease.size_in_bytes;

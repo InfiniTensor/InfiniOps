@@ -10,7 +10,6 @@ using Contract = contracts::Argmax;
 using ascend::aclnn::ArgmaxSubmission;
 using ascend::aclnn::bind;
 using ascend::aclnn::check;
-using ascend::GetWorkspacePool;
 constexpr auto device = Device::Type::kAscend;
 
 struct Executor {
@@ -33,6 +32,8 @@ struct Executor {
 };
 
 class ArgmaxPlan final : public sdk::Implementation<Contract> {
+  ascend::aclnn::EagerWorkspace eager_;
+  ascend::aclnn::EagerWorkspace staging_;
 public:
   ArgmaxPlan(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs)
       : stream_(static_cast<aclrtStream>(context.stream)),
@@ -79,10 +80,10 @@ public:
     if (submission_.promote) {
       // The CANN cast executor can be cached internally and refuse promotion
       // to repeatable mode. Query one-shot executors with their live bindings.
-      auto &staging = GetWorkspacePool().Ensure(stream_, submission_.bytes, "argmax_bf16");
-      if (!staging.buf)
+      auto *staging = staging_.get(context, submission_.bytes, "argmax_bf16");
+      if (!staging)
         throw std::runtime_error("Ascend Argmax could not allocate promotion storage");
-      auto *promoted = submission_.promoted.get(staging.buf);
+      auto *promoted = submission_.promoted.get(staging);
       if (!promoted)
         throw std::runtime_error("Ascend Argmax could not bind its promotion descriptor");
       auto *input = bind(submission_.input, args.input);
@@ -90,11 +91,11 @@ public:
       std::uint64_t bytes = 0;
       aclOpExecutor *op = nullptr;
       check(submission_.query_cast(input, promoted, &bytes, &op), "aclnnCastGetWorkspaceSize");
-      check(aclnnCast(GetWorkspacePool().Ensure(stream_, bytes).buf, bytes, op, stream_), "aclnnCast");
+      check(aclnnCast(eager_.get(context, bytes), bytes, op, stream_), "aclnnCast");
       op = nullptr;
       check(submission_.query_argmax(promoted, out, dim_, keepdim_, &bytes, &op),
             "aclnnArgMaxGetWorkspaceSize");
-      check(aclnnArgMax(GetWorkspacePool().Ensure(stream_, bytes).buf, bytes, op, stream_), "aclnnArgMax");
+      check(aclnnArgMax(eager_.get(context, bytes), bytes, op, stream_), "aclnnArgMax");
       return;
     }
     if (!argmax_.handle)
@@ -103,10 +104,10 @@ public:
     auto *out = bind(submission_.out, args.out);
     auto *input_address = const_cast<void *>(args.input.data());
     auto *out_address = const_cast<void *>(args.out.data());
-    auto &workspace = GetWorkspacePool().Ensure(stream_, argmax_.bytes);
+    auto *workspace = eager_.get(context, argmax_.bytes);
     check(aclSetInputTensorAddr(argmax_.handle, 0, input, input_address), "bind Argmax input");
     check(aclSetOutputTensorAddr(argmax_.handle, 0, out, out_address), "bind Argmax output");
-    check(aclnnArgMax(workspace.buf, argmax_.bytes, argmax_.handle, stream_), "aclnnArgMax");
+    check(aclnnArgMax(workspace, argmax_.bytes, argmax_.handle, stream_), "aclnnArgMax");
   }
 
 private:

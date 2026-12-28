@@ -16,6 +16,7 @@ using ascend::aclnn::check;
 constexpr auto device = Device::Type::kAscend;
 
 class MaskedFillPlan final : public sdk::Implementation<Contract> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   MaskedFillPlan(const Contract::Args &args, const Contract::Attrs &attrs)
       : mask_(std::vector<std::int64_t>(args.mask.shape().begin(), args.mask.shape().end()), ACL_BOOL, nullptr),
@@ -38,13 +39,13 @@ public:
     check(status, "prepare ACLNN MaskedFillScalar");
     if (!executor)
       throw std::runtime_error("ACLNN MaskedFillScalar returned no executor");
-    auto &workspace = ascend::GetWorkspacePool().Ensure(stream, workspace_bytes);
+    auto *workspace = eager_.get(context, workspace_bytes);
     if (args.input.data() != args.out.data()) {
       const auto bytes = args.out.numel() * args.out.element_size();
       check(aclrtMemcpyAsync(const_cast<void *>(args.out.data()), bytes, args.input.data(), bytes,
                              ACL_MEMCPY_DEVICE_TO_DEVICE, stream), "copy ACLNN MaskedFillScalar input");
     }
-    check(aclnnInplaceMaskedFillScalar(workspace.buf, workspace_bytes, executor.release(), stream),
+    check(aclnnInplaceMaskedFillScalar(workspace, workspace_bytes, executor.release(), stream),
           "submit ACLNN MaskedFillScalar");
   }
 

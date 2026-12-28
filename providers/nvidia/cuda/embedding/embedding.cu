@@ -13,8 +13,8 @@ using Backend = Runtime<device>;
 
 class EmbeddingPlan final : public sdk::Implementation<Contract> {
 public:
-  EmbeddingPlan(const Contract::Args &args, const Contract::Attrs &attrs)
-      : submission_(args.input, args.weight, args.out, attrs.max_norm.has_value()),
+  EmbeddingPlan(const Context &context, const Contract::Args &args, const Contract::Attrs &attrs)
+      : submission_(args.input, args.weight, args.out, attrs.max_norm.has_value(), &context),
         capture_safe_(!attrs.max_norm.has_value()) {}
 
   bool capture_safe() const override { return capture_safe_; }
@@ -22,7 +22,7 @@ public:
   void execute(const Context &context, const Contract::Args &args,
                const Contract::Attrs &attrs) override {
     submission_.run(static_cast<Backend::Stream>(context.stream), args.input,
-                    args.weight, attrs.max_norm, attrs.norm_type, args.out);
+                    args.weight, attrs.max_norm, attrs.norm_type, args.out, &context);
   }
 
 private:
@@ -51,8 +51,8 @@ void nvidia_cuda_embedding::publish(sdk::Registry &registry) {
           return Support::No("NVIDIA Embedding requires its owning device");
         return cuda_style::embedding_domain(args.input, args.weight, attrs.max_norm.has_value());
       },
-      [](const Context &, const Contract::Args &args, const Contract::Attrs &attrs) {
-        return std::make_unique<EmbeddingPlan>(args, attrs);
+      [](const Context &context, const Contract::Args &args, const Contract::Attrs &attrs) {
+        return std::make_unique<EmbeddingPlan>(context, args, attrs);
       },
       device});
 #ifdef INFINIOPS_NVIDIA_EMBEDDING_FROZEN_PROFILE

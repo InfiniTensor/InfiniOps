@@ -25,15 +25,15 @@ using ascend::aclnn::check;
 constexpr auto device = Device::Type::kAscend;
 
 template <auto Query, auto Execute, typename... Args>
-void submit(const Context &context, const char *operation, Args... args) {
+void submit(ascend::aclnn::EagerWorkspace &eager_, const Context &context, const char *operation, Args... args) {
   std::uint64_t bytes = 0;
   aclOpExecutor *executor = nullptr;
   check(Query(args..., &bytes, &executor), operation);
   if (!executor)
     throw std::runtime_error(std::string(operation) + " returned no executor");
   const auto stream = static_cast<aclrtStream>(context.stream);
-  auto &workspace = GetWorkspacePool().Ensure(stream, bytes);
-  check(Execute(workspace.buf, bytes, executor, stream), operation);
+  auto *workspace = eager_.get(context, bytes);
+  check(Execute(workspace, bytes, executor, stream), operation);
 }
 
 bool pointwise_tensor(const Tensor &tensor) {
@@ -48,13 +48,14 @@ bool on_active_device(const Context &context) {
 }
 
 class ReluPlan final : public sdk::Implementation<contracts::Relu> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   explicit ReluPlan(const contracts::Relu::Args &args) : input_(args.input), out_(args.out) {}
 
   void execute(const Context &context, const contracts::Relu::Args &args,
                const contracts::Relu::Attrs &) override {
     if (args.out.numel())
-      submit<aclnnReluGetWorkspaceSize, aclnnRelu>(context, "ACLNN ReLU",
+      submit<aclnnReluGetWorkspaceSize, aclnnRelu>(eager_, context, "ACLNN ReLU",
                                                  bind(input_, args.input), bind(out_, args.out));
   }
 
@@ -63,6 +64,7 @@ private:
 };
 
 class ThresholdPlan final : public sdk::Implementation<contracts::ThresholdBackward> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   explicit ThresholdPlan(const contracts::ThresholdBackward::Args &args)
       : grad_(args.input), input_(args.other), out_(args.out),
@@ -75,7 +77,7 @@ public:
                const contracts::ThresholdBackward::Attrs &) override {
     if (args.out.numel())
       submit<aclnnThresholdBackwardGetWorkspaceSize, aclnnThresholdBackward>(
-          context, "ACLNN ThresholdBackward", bind(grad_, args.input), bind(input_, args.other),
+          eager_, context, "ACLNN ThresholdBackward", bind(grad_, args.input), bind(input_, args.other),
           threshold_.get(), bind(out_, args.out));
   }
 
@@ -86,6 +88,7 @@ private:
 };
 
 class MsePlan final : public sdk::Implementation<contracts::Mse> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   explicit MsePlan(const contracts::Mse::Args &args)
       : input_(args.input), target_(args.target), out_(args.out) {
@@ -100,10 +103,10 @@ public:
     auto *out = bind(out_, args.out);
     if (args.grad) {
       submit<aclnnMseLossBackwardGetWorkspaceSize, aclnnMseLossBackward>(
-          context, "ACLNN MSELossBackward", bind(*grad_, *args.grad), input, target, attrs.reduction, out);
+          eager_, context, "ACLNN MSELossBackward", bind(*grad_, *args.grad), input, target, attrs.reduction, out);
     } else {
       submit<aclnnMseLossGetWorkspaceSize, aclnnMseLoss>(
-          context, "ACLNN MSELoss", input, target, attrs.reduction, out);
+          eager_, context, "ACLNN MSELoss", input, target, attrs.reduction, out);
     }
   }
 
@@ -128,6 +131,7 @@ Tensor sum_view(const Tensor &input, void *data = nullptr) {
 }
 
 class SumPlan final : public sdk::Implementation<contracts::Sum> {
+  ascend::aclnn::EagerWorkspace eager_;
 public:
   SumPlan(const sdk::Registry &local, const Context &context,
           const Sum::Args &args, const Sum::Attrs &attrs)
@@ -157,7 +161,7 @@ public:
       copy_->run(child, {args.input, input});
     }
     submit<aclnnReduceSumGetWorkspaceSize, aclnnReduceSum>(
-        context, "ACLNN ReduceSum", bind(input_, input), axis_.get(), keepdim_,
+        eager_, context, "ACLNN ReduceSum", bind(input_, input), axis_.get(), keepdim_,
         args.out.dtype() == DataType::kFloat32 ? ACL_FLOAT : ACL_BF16, bind(out_, args.out));
   }
 

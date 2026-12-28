@@ -34,6 +34,12 @@ function(infiniops_configure_rt_provenance target)
         OR NOT _digest_length EQUAL 64 OR NOT INFINIOPS_PINNED_RT_SHA256 MATCHES "^[0-9a-f]+$")
       message(FATAL_ERROR "An explicit InfiniRT pin requires both a full source commit and a SHA-256")
     endif()
+    # Older SDKs do not export the source revision. Check it when known.
+    string(LENGTH "${InfiniRT_SOURCE_REVISION}" _rt_reported_length)
+    if(_rt_reported_length EQUAL 40 AND InfiniRT_SOURCE_REVISION MATCHES "^[0-9a-f]+$"
+       AND NOT InfiniRT_SOURCE_REVISION STREQUAL INFINIOPS_PINNED_RT_REVISION)
+      message(FATAL_ERROR "Installed InfiniRT revision differs from the requested pin")
+    endif()
     if(_revision AND NOT _revision STREQUAL INFINIOPS_PINNED_RT_REVISION)
       message(FATAL_ERROR "The explicit InfiniRT pin conflicts with the selected profile's source revision")
     endif()

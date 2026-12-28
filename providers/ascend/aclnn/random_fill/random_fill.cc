@@ -19,6 +19,7 @@ constexpr auto device = Device::Type::kAscend;
 
 template<class Contract>
 class RandomFillPlan final : public sdk::Implementation<Contract> {
+  ascend::aclnn::EagerWorkspace eager_;
   static constexpr bool uniform = std::is_same_v<Contract, contracts::Uniform>;
   using Args = typename Contract::Args;
   using Attrs = typename Contract::Attrs;
@@ -47,11 +48,11 @@ public:
     }
     if (!executor) throw std::runtime_error("Ascend random fill missing executor");
     const auto stream = static_cast<aclrtStream>(context.stream);
-    auto &scratch = GetWorkspacePool().Ensure(stream, bytes);
+    auto *scratch = eager_.get(context, bytes);
     if constexpr (uniform) {
-      check(aclnnInplaceUniform(scratch.buf, bytes, executor, stream), "Ascend Uniform submission");
+      check(aclnnInplaceUniform(scratch, bytes, executor, stream), "Ascend Uniform submission");
     } else {
-      check(aclnnInplaceBernoulli(scratch.buf, bytes, executor, stream), "Ascend Bernoulli submission");
+      check(aclnnInplaceBernoulli(scratch, bytes, executor, stream), "Ascend Bernoulli submission");
     }
   }
 
