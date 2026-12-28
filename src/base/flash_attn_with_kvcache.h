@@ -40,6 +40,15 @@ class FlashAttnWithKvcacheConfig : public Config {
 // Inference attention with an optional in-place KV-cache update, aligned with
 // Dao-AILab FlashAttention's `flash_attn_with_kvcache` public interface.
 class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
+  static bool SupportsPageSize(const Tensor cache) {
+    return cache.size(1) % 256 == 0 ||
+           // Hygon DTK paged_attention uses 64-token physical pages on
+           // gfx936. Recheck direct_paged_ on vendor updates; see
+           // src/linked/torch/hygon/ops/flash_attn_with_kvcache/flash_attn.cc.
+           (cache.device().type() == Device::Type::kHygon &&
+            cache.size(1) == 64);
+  }
+
  public:
   static constexpr bool kAutomaticDefault = true;
 
@@ -136,7 +145,7 @@ class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
     if (block_table) {
       if (block_table->ndim() != 2 || block_table->size(0) != q.size(0) ||
           block_table->dtype() != DataType::kInt32 ||
-          !block_table->IsContiguous() || k_cache.size(1) % 256 != 0)
+          !block_table->IsContiguous() || !SupportsPageSize(k_cache))
         return false;
     } else if (!cache_batch_idx && k_cache.size(0) < q.size(0))
       return false;
@@ -421,9 +430,9 @@ class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
     if (has_block_table_) {
       assert(block_table->ndim() == 2 && block_table->size(0) == batch_size_ &&
              block_table_dtype_ == DataType::kInt32 &&
-             block_table->IsContiguous() && k_cache.size(1) % 256 == 0 &&
+             block_table->IsContiguous() && SupportsPageSize(k_cache) &&
              "`FlashAttnWithKvcache` requires a contiguous int32 block table "
-             "and page size divisible by 256");
+             "and a supported page size");
     } else {
       assert((has_cache_batch_idx_ || k_cache.size(0) >= batch_size_) &&
              "`FlashAttnWithKvcache` cache batch is too small");

@@ -12,6 +12,9 @@ class Operator<Sigmoid, Device::Type::kHygon>
     : public CudaSigmoid<Runtime<Device::Type::kHygon>> {
  public:
   using CudaSigmoid<Runtime<Device::Type::kHygon>>::CudaSigmoid;
+
+  // Shape and stride buffers are prepared by the constructor, before capture.
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

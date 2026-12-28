@@ -47,9 +47,9 @@ class DeviceGuard {
 
 #if defined(INFINI_OPS_HYGON_MMAC)
 
-// Wavefronts the two streaming kernels are launched with: kWavesPerCu per CU of the device,
-// cached per device. Every wavefront owns 8 KB of LDS, so the ones beyond what a CU can host
-// would only wait for a slot.
+// Wavefronts the two streaming kernels are launched with: kWavesPerCu per CU of
+// the device, cached per device. Every wavefront owns 8 KB of LDS, so the ones
+// beyond what a CU can host would only wait for a slot.
 int WavefrontBudget(int device_index) {
   constexpr int kCachedDevices = 64;
   static std::atomic<int> cached[kCachedDevices]{};
@@ -71,8 +71,9 @@ int WavefrontBudget(int device_index) {
   return count;
 }
 
-// The three kernels for one element type. A block slot is `block_size` rows of `sorted`; a
-// work item covers 16 features (w13) or 32 output rows (w2) of one slot.
+// The three kernels for one element type. A block slot is `block_size` rows of
+// `sorted`; a work item covers 16 features (w13) or 32 output rows (w2) of one
+// slot.
 template <typename T>
 void Launch(const void* hidden, const void* w13, const void* w2, uint16_t* act,
             float* pair_out, uint16_t* output, const float* weights,
@@ -85,14 +86,14 @@ void Launch(const void* hidden, const void* w13, const void* w2, uint16_t* act,
   const int items13 = slots * groups13, items2 = slots * groups2;
 
   W13Kernel<T><<<dim3(std::min(items13, waves)), dim3(kLanes), 0, stream>>>(
-      static_cast<const uint16_t*>(hidden),
-      static_cast<const uint16_t*>(w13), act, sorted, experts, total, tokens,
-      topk, h, i, items13, groups13);
+      static_cast<const uint16_t*>(hidden), static_cast<const uint16_t*>(w13),
+      act, sorted, experts, total, tokens, topk, h, i, items13, groups13);
   W2Kernel<T><<<dim3(std::min(items2, waves)), dim3(kLanes), 0, stream>>>(
       act, static_cast<const uint16_t*>(w2), pair_out, weights, sorted, experts,
       total, tokens, topk, h, i, items2, groups2);
-  CombineKernel<T><<<dim3(static_cast<unsigned>(tokens)), dim3(256), 0, stream>>>(
-      pair_out, ids, output, tokens, topk, h, num_experts);
+  CombineKernel<T>
+      <<<dim3(static_cast<unsigned>(tokens)), dim3(256), 0, stream>>>(
+          pair_out, ids, output, tokens, topk, h, num_experts);
 
   const auto status = cudaGetLastError();
   assert(status == cudaSuccess && "`MoeFusedDense` CUDA kernel launch failed");
@@ -104,14 +105,18 @@ void Launch(const void* hidden, const void* w13, const void* w2, uint16_t* act,
 
 namespace moe_fused_dense_detail {
 
-bool HasNativeKernels() {
-#if defined(INFINI_OPS_HYGON_MMAC)
+bool ForceTriton() {
   // INFINI_OPS_HYGON_MOE_TRITON=1 keeps the Triton JIT kernels in use instead.
   static const bool triton_only = [] {
     const char* value = std::getenv("INFINI_OPS_HYGON_MOE_TRITON");
     return value != nullptr && value[0] != '\0' && value[0] != '0';
   }();
-  return !triton_only;
+  return triton_only;
+}
+
+bool HasNativeKernels() {
+#if defined(INFINI_OPS_HYGON_MMAC)
+  return !ForceTriton();
 #else
   return false;
 #endif
@@ -130,15 +135,15 @@ void Operator<MoeFusedDense, Device::Type::kHygon, 0>::Run(
 
   const auto stream = static_cast<cudaStream_t>(stream_);
   const auto tokens = static_cast<int>(hidden.size(0)),
-             h = static_cast<int>(hidden.size(1)), i = static_cast<int>(w2.size(2)),
+             h = static_cast<int>(hidden.size(1)),
+             i = static_cast<int>(w2.size(2)),
              topk = static_cast<int>(ids.size(1)),
              slots = static_cast<int>(sorted.numel() / block_size);
-  // The workspace holds act[pairs, i] in the element type, then the fp32 expert outputs
-  // [pairs, h].
-  moe_detail::Workspace(scratch, workspace_size_in_bytes(),
-                        workspace_size_in_bytes(),
-                        {output, hidden, w13, w2, weights, ids, sorted, experts,
-                         total});
+  // The workspace holds act[pairs, i] in the element type, then the fp32 expert
+  // outputs [pairs, h].
+  moe_detail::Workspace(
+      scratch, workspace_size_in_bytes(), workspace_size_in_bytes(),
+      {output, hidden, w13, w2, weights, ids, sorted, experts, total});
   auto* act = static_cast<uint16_t*>(scratch);
   auto* pair_out =
       reinterpret_cast<float*>(act + static_cast<size_t>(tokens) * topk * i);
@@ -151,8 +156,8 @@ void Operator<MoeFusedDense, Device::Type::kHygon, 0>::Run(
                           static_cast<const int32_t*>(ids.data()),
                           static_cast<const int32_t*>(sorted.data()),
                           static_cast<const int32_t*>(experts.data()),
-                          static_cast<const int32_t*>(total.data()), tokens, h, i,
-                          topk, static_cast<int>(w13.size(0)), slots, waves,
+                          static_cast<const int32_t*>(total.data()), tokens, h,
+                          i, topk, static_cast<int>(w13.size(0)), slots, waves,
                           stream);
   } else {
     Launch<half>(hidden.data(), w13.data(), w2.data(), act, pair_out,

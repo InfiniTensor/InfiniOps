@@ -12,6 +12,9 @@ class Operator<Silu, Device::Type::kHygon>
     : public CudaSilu<Runtime<Device::Type::kHygon>> {
  public:
   using CudaSilu<Runtime<Device::Type::kHygon>>::CudaSilu;
+
+  // Shape and stride buffers are prepared by the constructor, before capture.
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops
