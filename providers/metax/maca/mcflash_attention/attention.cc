@@ -64,6 +64,18 @@ using Backward = contracts::FlashAttnVarlenBackward;
 #if defined(INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD)
 #include "d72_lse.cuh"
 #endif
+#if defined(INFINIOPS_METAX_MCFLASH_D72_PAIRED)
+#include "d72_backward.cuh"
+#endif
+
+constexpr bool paired_d72(std::size_t length) {
+#if defined(INFINIOPS_METAX_MCFLASH_D72_PAIRED)
+  return length == 4096;
+#else
+  (void)length;
+  return false;
+#endif
+}
 
 // The native [B,H,max_q] LSE has the same order as packed [H,T] only
 // for a single sequence. Keep this contract separate from inference.
@@ -93,10 +105,12 @@ bool trainable(const Args &a, const Attrs &at, const infini::ops::Tensor &lse) {
   bool supported = length <= 1536 && keys <= 1536 && (!at.causal || keys == length) &&
                    heads <= 32 && (width == 64 || width == 128);
 #if defined(INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD)
-  // The saved forward can be requested independently. Keep D72 backward
-  // unavailable, including when a caller supplies a compatible LSE.
-  if (std::is_same_v<Args, Contract::Args> && width == d72::width) {
-    supported = length <= 4096 && keys == length && !at.causal &&
+  // Explicit forward also accepts shorter sequences. Only expose the
+  // native VJP for the verified paired length, even with a supplied LSE.
+  if (width == d72::width) {
+    const bool forward = std::is_same_v<Args, Contract::Args>;
+    supported = (forward ? length <= 4096 : paired_d72(length)) &&
+                keys == length && !at.causal &&
                 heads == d72::heads && a.k.size(1) == heads &&
                 a.q.IsContiguous() && a.k.IsContiguous() && a.v.IsContiguous();
   }
@@ -113,6 +127,12 @@ bool trainable(const Args &a, const Attrs &at, const infini::ops::Tensor &lse) {
          dense_aligned(lse,alignof(float));
 }
 
+// Only the vendor dQ accumulator uses a 128-wide tile for D72. All
+// public tensors, both vendor calls and the softmax scale use width 72.
+constexpr std::size_t accumulator_width(std::size_t width) {
+  return width == 72 ? 128 : width;
+}
+
 struct TrainingWorkspace {
   std::size_t rounded, lse_bytes, lse_region, d, accumulation, dk, dv, bytes;
   TrainingWorkspace(std::size_t t, std::size_t keys, std::size_t heads, std::size_t width, bool grouped) {
@@ -123,7 +143,7 @@ struct TrainingWorkspace {
     lse_region = align_workspace(rounded*heads*sizeof(float)) + workspace_alignment;
     d = lse_region;
     accumulation = d + lse_region;
-    dk = accumulation + align_workspace((rounded+128)*heads*width*sizeof(float));
+    dk = accumulation + align_workspace((rounded+128)*heads*accumulator_width(width)*sizeof(float));
     const auto expanded = grouped ? align_workspace(keys*heads*width*sizeof(std::uint16_t)) : 0;
     dv = dk + expanded;
     bytes = dv + expanded + workspace_alignment - 1;
@@ -144,7 +164,9 @@ Support supports(const Context &ctx, const Contract::Args &args, const Contract:
   if (args.softmax_lse && !metax::owns_stream(ctx))
     return Support::No("MetaX native attention training requires an owning stream");
   const bool saved_d72 = args.softmax_lse && args.q.size(2) == 72;
-  if (saved_d72 != standalone_d72)
+  if (standalone_d72 && !saved_d72)
+    return Support::No("MetaX standalone D72 forward requires a saved D72 request");
+  if (saved_d72 && !standalone_d72 && !paired_d72(args.q.size(0)))
     return Support::No("MetaX saved D72 forward requires its standalone provider");
   constexpr auto max = std::numeric_limits<int>::max();
   if (args.softmax_lse) {
@@ -391,7 +413,7 @@ public:
     const auto lse = owned(make_contiguous_tensor3d(scratch, MCFLASHATTN_DATATYPE_FP32, 1, h, t));
     const auto ds = owned(make_contiguous_tensor3d(scratch+w_.d, MCFLASHATTN_DATATYPE_FP32, 1, h, rounded));
     const auto accum = owned(make_contiguous_tensor4d(scratch+w_.accumulation, MCFLASHATTN_DATATYPE_FP32,
-                                                       1, rounded, h, dim));
+                                                       1, rounded, h, int(accumulator_width(dim))));
     const auto dk = h==hk ? owner_.tensor(a.dk) : owned(make_contiguous_tensor3d(
         scratch+w_.dk, MCFLASHATTN_DATATYPE_BF16, keys, h, dim));
     const auto dv = h==hk ? owner_.tensor(a.dv) : owned(make_contiguous_tensor3d(
@@ -399,13 +421,38 @@ public:
     const float scale = static_cast<float>(at.softmax_scale.value_or(1.0/std::sqrt(double(dim))));
     training_check(mcMemsetAsync(scratch+w_.accumulation,0,w_.dk-w_.accumulation,stream),
                    "MetaX attention dQ accumulator initialization");
-    training_check(mcMemcpyAsync(scratch,a.softmax_lse.data(),w_.lse_bytes,mcMemcpyDeviceToDevice,stream),
-                   "MetaX attention saved LSE staging");
+#if defined(INFINIOPS_METAX_MCFLASH_D72_PAIRED)
+    if (dim == d72::width) {
+      d72::stage_lse<<<(t*h+255)/256,256,0,stream>>>(
+          static_cast<const float *>(a.softmax_lse.data()), reinterpret_cast<float *>(scratch), t*h);
+      training_check(mcPeekAtLastError(), "MetaX D72 staged LSE");
+    } else
+#endif
+    {
+      training_check(mcMemcpyAsync(scratch,a.softmax_lse.data(),w_.lse_bytes,mcMemcpyDeviceToDevice,stream),
+                     "MetaX attention saved LSE staging");
+    }
     auto status=mha_varlen_bwd(1,t,h,keys,hk,dim,dout,q,k,v,out,ds,lse,dq,dk,dv,accum,cuq,cuk,nullptr,
                                nullptr,t,keys,0,scale,at.causal,-1,-1,false,stream,nullptr);
     owner_.submitted(stream);
     if (status != MCFLASHATTN_STATUS_SUCCESS)
       throw std::runtime_error("MetaX mha_varlen_bwd failed: " + std::to_string(int(status)));
+#if defined(INFINIOPS_METAX_MCFLASH_D72_PAIRED)
+    if (dim == d72::width) {
+      // dQ is complete on this stream. Its FP32 scratch has more than
+      // one word per key/head plus a counter. No host readback is needed.
+      auto *queue = reinterpret_cast<int *>(scratch + w_.accumulation);
+      training_check(mcMemsetAsync(queue,0,sizeof(int),stream), "MetaX D72 dV queue reset");
+      d72::select_rows<<<(keys*h*d72::lanes+255)/256,256,0,stream>>>(
+          static_cast<const d72::B *>(a.dv.data()), keys*h, queue);
+      training_check(mcPeekAtLastError(), "MetaX D72 dV row selection");
+      d72::refine_dv<<<1024,d72::threads,0,stream>>>(
+          static_cast<const d72::B *>(a.q.data()), static_cast<const d72::B *>(a.k.data()),
+          static_cast<const float *>(a.softmax_lse.data()), static_cast<const d72::B *>(a.grad_out.data()),
+          static_cast<d72::B *>(const_cast<void *>(a.dv.data())), t, scale, queue);
+      training_check(mcPeekAtLastError(), "MetaX D72 FP32 value gradient");
+    }
+#endif
     if (h!=hk) {
       using B = __maca_bfloat16;
       const int elements = keys*hk*dim;

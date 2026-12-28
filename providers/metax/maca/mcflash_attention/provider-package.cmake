@@ -16,8 +16,13 @@ if(NOT EXISTS "${_mcflash_root}/lib/libmcFlashAttn.so" OR
 endif()
 option(INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD
   "Register explicit-only BF16 single-sequence D72 forward with saved FP32 LSE" OFF)
+option(INFINIOPS_METAX_MCFLASH_D72_PAIRED
+  "Enable native paired BF16 D72 training at length 4096 and register the explicit saved forward" OFF)
 set(_mcflash_saved_headers)
-if(INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD)
+if(INFINIOPS_METAX_MCFLASH_D72_PAIRED)
+  list(APPEND _mcflash_saved_headers d72_backward.cuh)
+endif()
+if(INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD OR INFINIOPS_METAX_MCFLASH_D72_PAIRED)
   list(APPEND _mcflash_saved_headers d72_lse.cuh provider-package.cmake)
 endif()
 infiniops_add_provider_package(NAME metax_maca_mcflash_attention ROOT "${CMAKE_CURRENT_LIST_DIR}"
@@ -26,7 +31,12 @@ infiniops_add_provider_package(NAME metax_maca_mcflash_attention ROOT "${CMAKE_C
   LANGUAGES CXX CUDA_RUNTIME maca INCLUDE_DIRS "${_mcflash_root}/include"
   LINK_LIBRARIES InfiniRT::BackendRuntime "${_mcflash_root}/lib/libmcFlashAttn.so")
 target_compile_options(infiniops_package_metax_maca_mcflash_attention PRIVATE -x maca -std=c++17)
-if(INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD)
+if(INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD OR INFINIOPS_METAX_MCFLASH_D72_PAIRED)
   target_compile_definitions(infiniops_package_metax_maca_mcflash_attention
     PRIVATE INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD=1)
+endif()
+if(INFINIOPS_METAX_MCFLASH_D72_PAIRED)
+  target_compile_definitions(infiniops_package_metax_maca_mcflash_attention
+    PRIVATE INFINIOPS_METAX_MCFLASH_D72_PAIRED=1)
+  target_compile_options(infiniops_package_metax_maca_mcflash_attention PRIVATE -ffp-contract=off)
 endif()
