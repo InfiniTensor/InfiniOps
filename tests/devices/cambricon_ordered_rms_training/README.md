@@ -31,7 +31,12 @@ The metadata executable needs the SDK libraries but does not submit work.
 ## Binding
 
 The public contracts accept positive [T,C] shapes. The MLU590-M9D
-provider accepts only contiguous tensors, C = 2560 and 1 <= T <= 1024.
+provider accepts contiguous tensors for C = 2560 with 1 <= T <= 1024
+and non-residual C = 256 with 1 <= T <= 4096. For head projections
+with a weight gradient, pack logical [batch, head, token, channel]
+order before flattening to [T,256]. Flattening token-major storage
+directly changes the order of the column sum. Frozen weights omit
+that reduction, so matching token-major x and dy can be used.
 Rebuild the SDK, provider and consumers together in a fresh prefix when
 upgrading from a prototype with different contract fingerprints.
 

@@ -5,24 +5,25 @@
 namespace infini::ops::cambricon::ordered {
 namespace {
 using BF = __bang_bfloat16;
-constexpr int batch = 4;
-constexpr int lanes = batch * width;
 
 __mlu_func__ void load(float *out, BF *buf, const Word *ptr, int n) {
   __memcpy(buf, ptr, n * sizeof(BF), GDRAM2NRAM);
   __bang_bfloat162float(out, buf, n);
 }
+template<int width>
 __mlu_func__ void weight(float *gain, BF *buf, const Word *w) {
   load(gain, buf, w, width);
   __bang_add_scalar(gain, gain, 1.f, width);
 }
 
 enum Stage { Square, Output, Products, Gradients };
-template<Stage stage>
+template<Stage stage, int width>
 __mlu_global__ void matrix(Rows a) {
+  constexpr int batch = width == head_width ? 16 : 4;
+  constexpr int lanes = batch * width;
   __nram__ BF buf[lanes];
   __nram__ float x[lanes], p[lanes], tmp[lanes], gain[width], inv[batch], q[batch];
-  if constexpr (stage != Square) weight(gain, buf, a.w);
+  if constexpr (stage != Square) weight<width>(gain, buf, a.w);
   for (int row = taskId * batch; row < a.count; row += taskDim * batch) {
     const int k = a.count - row < batch ? a.count - row : batch;
     const int n = k * width, at = row * width;
@@ -85,9 +86,10 @@ __mlu_global__ void matrix(Rows a) {
 }
 
 // Keep the quotient separate from the forward multiply by the rounded reciprocal.
-template<bool back>
+template<bool back, int width>
 __mlu_global__ void vector(Rows a, float value, float *scaled, float *ones) {
-  __nram__ float v[1024], r[1024], c[1024], col[width];
+  constexpr int nrows = max_rows<width>;
+  __nram__ float v[nrows], r[nrows], c[nrows], col[width];
   __nram__ BF buf[width];
   int n = (a.count + 63) / 64 * 64;
   __bang_write_value(v, n, 0.f);
@@ -121,7 +123,10 @@ void check() {
 template<Stage stage> void submit(cnrtQueue_t queue, Rows a) {
   const cnrtDim3_t grid{32, 1, 1};
   check();
-  matrix<stage><<<grid, cnrtFuncTypeBlock, queue>>>(a);
+  if (a.width == head_width)
+    matrix<stage, head_width><<<grid, cnrtFuncTypeBlock, queue>>>(a);
+  else
+    matrix<stage, model_width><<<grid, cnrtFuncTypeBlock, queue>>>(a);
   check();
 }
 } // namespace
@@ -131,13 +136,19 @@ void products(cnrtQueue_t q, Rows a) { submit<Products>(q, a); }
 void scale(cnrtQueue_t q, Rows a, float eps, float *scaled, float *ones) {
   const cnrtDim3_t grid{1, 1, 1};
   check();
-  vector<false><<<grid, cnrtFuncTypeBlock, q>>>(a, eps, scaled, ones);
+  if (a.width == head_width)
+    vector<false, head_width><<<grid, cnrtFuncTypeBlock, q>>>(a, eps, scaled, ones);
+  else
+    vector<false, model_width><<<grid, cnrtFuncTypeBlock, q>>>(a, eps, scaled, ones);
   check();
 }
 void gradients(cnrtQueue_t q, Rows a) {
   const cnrtDim3_t grid{1, 1, 1};
   check();
-  vector<true><<<grid, cnrtFuncTypeBlock, q>>>(a, float(width), nullptr, nullptr);
+  if (a.width == head_width)
+    vector<true, head_width><<<grid, cnrtFuncTypeBlock, q>>>(a, float(head_width), nullptr, nullptr);
+  else
+    vector<true, model_width><<<grid, cnrtFuncTypeBlock, q>>>(a, float(model_width), nullptr, nullptr);
   check();
   submit<Gradients>(q, a);
 }
