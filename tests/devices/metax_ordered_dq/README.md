@@ -14,9 +14,9 @@ cmake -S InfiniOps/tests/devices/metax_ordered_dq -B bdq \
 cmake --build bdq --parallel 2
 ```
 
-The executable bdq/ordered_dq takes no arguments. Run only inside the
-controller's device ticket. It pins the original ID and checks the new
-implicit ID. D72 is outside this probe. Each case reuses one forward,
+The executable bdq/ordered_dq takes no arguments for the DQ64-only build. Run only inside the
+controller's device ticket. Run in a fresh process with INFINIOPS_PREFER_ORDERED_DQ
+unset. The vendor baseline is selected implicitly, DQ64 explicitly. D72 is outside this probe. Each case reuses one forward,
 saved O/LSE and upstream gradient. One warm pair and twelve measured pairs
 alternate order. The device event interval includes the backward provider
 and excludes test copies, guards and scratch poisoning. The original
@@ -39,3 +39,23 @@ short and input-aliasing scratch, checks both ends of all device buffers,
 poisons gradient outputs with NaNs and checks read-only inputs each pass.
 Sentinels detect writes, not all out-of-bounds reads. Use the platform's
 approved device memory checker when available.
+
+## Comparing the paired-key build with DQ64
+
+On a fresh private SDK build keep ORDERED_DQ=ON and add
+INFINIOPS_METAX_MCFLASH_PAIRED_KEYS=ON. Build the consumer as above.
+Under the same device-ticket controls use a second fresh process to run
+INFINIOPS_PREFER_ORDERED_DQ=1 bdq/ordered_dq --paired. The explicit DQ64 ID
+is the control. The paired-key ID must be selected implicitly. Only the
+exact value 1 at registry initialization opts into this preference. Builds
+with ordered support alone prefer DQ64 when enabled. The fixed baseline
+and explicit vendor ID are unchanged. Capture requests, D72 and devices
+not meeting the wave64 requirement retain baseline selection. Both test
+modes check cached selection and reject malformed query rank.
+
+Require equality of every BF16 dQ bit with the DQ64 control, including
+the warm-up, and all existing dK/dV, workspace and analytic checks.
+Each of the ten existing cases and ten extra cases reports twelve paired
+samples after warm-up. Compare same-index samples in the two arrays.
+Report the paired differences and the individual medians separately.
+A correctness pass alone says nothing about speed.

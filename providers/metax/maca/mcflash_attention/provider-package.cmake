@@ -20,7 +20,15 @@ option(INFINIOPS_METAX_MCFLASH_D72_PAIRED
   "Enable native paired BF16 D72 training at length 4096 and register the explicit saved forward" OFF)
 option(INFINIOPS_METAX_MCFLASH_ORDERED_DQ
   "Recompute packed BF16 dQ in fixed key order at widths 64 and 128" OFF)
+option(INFINIOPS_METAX_MCFLASH_PAIRED_KEYS
+  "Pair adjacent packed attention keys in the ordered dQ path" OFF)
 set(_mcflash_saved_headers)
+if(INFINIOPS_METAX_MCFLASH_PAIRED_KEYS)
+  if(NOT INFINIOPS_METAX_MCFLASH_ORDERED_DQ)
+    message(FATAL_ERROR "Paired keys require INFINIOPS_METAX_MCFLASH_ORDERED_DQ")
+  endif()
+  list(APPEND _mcflash_saved_headers paired_dq.cuh)
+endif()
 if(INFINIOPS_METAX_MCFLASH_ORDERED_DQ)
   list(APPEND _mcflash_saved_headers ordered_dq.cuh provider-package.cmake)
 endif()
@@ -49,4 +57,8 @@ endif()
 if(INFINIOPS_METAX_MCFLASH_ORDERED_DQ)
   target_compile_definitions(infiniops_package_metax_maca_mcflash_attention
     PRIVATE INFINIOPS_METAX_MCFLASH_ORDERED_DQ=1)
+endif()
+if(INFINIOPS_METAX_MCFLASH_PAIRED_KEYS)
+  target_compile_definitions(infiniops_package_metax_maca_mcflash_attention
+    PRIVATE INFINIOPS_METAX_MCFLASH_PAIRED_KEYS=1)
 endif()

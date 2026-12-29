@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <limits>
 #include <optional>
@@ -79,7 +80,7 @@ struct Event {
   ~Event() { mcEventDestroy(e); }
 };
 
-void run(ShapeCase c, int pairs) {
+void run(ShapeCase c, int pairs, bool paired) {
   const int n=c.n, m=c.m, h=c.h, hk=c.hk, d=c.d, nq=n*h*d, nk=m*hk*d;
   std::cout << "CASE " << n << ' ' << m << ' ' << h << ' ' << hk << ' ' << d
             << " causal=" << c.causal << " layout=" << c.layout << " analytic=" << c.analytic << std::endl;
@@ -120,11 +121,29 @@ void run(ShapeCase c, int pairs) {
   auto &r=sdk::global_registry();
   auto f=r.prepare<Forward>(ctx,a,{n,m,c.scale,c.causal});
   const Backward::Attrs attr{n,m,c.scale,c.causal};
-  const auto id=std::string("metax.mcflash.varlen_backward:")+Backward::hash;
-  auto orig=r.prepare<Backward>(ctx,b,attr,Policy{id});
-  auto fix=r.prepare<Backward>(ctx,b,attr);
-  require(orig.provider_id()==id && fix.provider_id()==std::string(
-      "metax.mcflash.varlen_backward.ordered_dq_64_128:")+Backward::hash,"wrong backward provider");
+  const auto ordered=std::string("metax.mcflash.varlen_backward.ordered_dq_64_128:")+Backward::hash;
+  const auto vendor=std::string("metax.mcflash.varlen_backward:")+Backward::hash;
+  const auto pair=std::string("metax.mcflash.varlen_backward.paired_keys_64_128:")+Backward::hash;
+  const char *preference=std::getenv("INFINIOPS_PREFER_ORDERED_DQ");
+  const bool enabled=preference && std::string(preference)=="1";
+  const auto preferred=r.can_prepare<Backward>(ctx,b,attr,Policy{pair}) ? pair : ordered;
+  const auto implicit=enabled ? preferred : vendor;
+  const auto id=paired ? ordered : vendor;
+  const auto target=paired ? pair : ordered;
+  auto orig=r.prepare<Backward>(ctx,b,attr,id==implicit ? Policy{} : Policy{id});
+  auto fix=r.prepare<Backward>(ctx,b,attr,target==implicit ? Policy{} : Policy{target});
+  require(orig.provider_id()==id && fix.provider_id()==target,"wrong backward provider");
+  require(r.prepare_fixed<Backward>(ctx,b,attr).provider_id()==vendor,"fixed baseline changed");
+  require(r.prepare<Backward>(ctx,b,attr,Policy{vendor}).provider_id()==vendor,"vendor pin ignored");
+  require(r.prepare<Backward>(ctx,b,attr,Policy{target}).provider_id()==target,"ordered pin ignored");
+  require(!r.try_automatic<Backward>(ctx,b,attr,sdk::Use::Retained,true),"capture intercepted");
+  auto cached=r.prepare_for<Backward>(ctx,b,attr,sdk::Use::Cached);
+  require(cached.provider_id()==implicit,"cached preference mismatch");
+  auto invalid=b;
+  invalid.q=Tensor(q.data(),{std::size_t(n),std::size_t(h*d)},DataType::kBFloat16,dev);
+  require(!r.can_prepare<Backward>(ctx,invalid,attr) &&
+          !r.try_automatic<Backward>(ctx,invalid,attr,sdk::Use::Retained),"invalid rank accepted");
+  std::cout << "implicit " << cached.provider_id() << '\n';
   std::cout << "providers " << f.provider_id() << " " << orig.provider_id() << " " << fix.provider_id() << '\n';
   auto align=[](std::size_t s){return (s+255)/256*256;};
   auto rows=(n+127)/128*128;
@@ -175,6 +194,10 @@ void run(ShapeCase c, int pairs) {
     if(p==0) ref[mode]=dq.host;
     else if(ref[mode]!=dq.host) ++changed[mode];
     require(changed[1]==0,"ordered dQ varied");
+    if(paired && (p || w)) {
+      require(changed[0]==0,"DQ64 control varied");
+      require(dq.host==ref[0],"paired keys differ from DQ64");
+    }
     for(auto *x:{&q,&k,&v,&out,&g}) x->download(true);
     cq.download(true); ck.download(true); lse.download(true);
   }
@@ -221,7 +244,7 @@ void run(ShapeCase c, int pairs) {
             << " oracle_count=" << cnt << " oracle_peak=" << peak << '\n';
   for(int mode:{0,1}) {
     auto &t=times[mode];
-    std::cout << (mode?"ordered":"original") << " changed=" << changed[mode] << "/" << pairs
+    std::cout << (paired ? (mode?"paired":"dq64") : (mode?"ordered":"original")) << " changed=" << changed[mode] << "/" << pairs
               << " maxabs=" << maxerr[mode] << " rms=" << std::sqrt(ss[mode]/cnt) << " samples_ms=";
     for(float v0:t) std::cout << v0 << ",";
     std::sort(t.begin(),t.end());
@@ -230,7 +253,9 @@ void run(ShapeCase c, int pairs) {
 }
 } // namespace
 
-int main() try {
+int main(int argc, char **argv) try {
+  const bool paired=argc==2 && std::string(argv[1])=="--paired";
+  require(argc==1 || paired, "usage: ordered_dq [--paired]");
   int devices=0;
   check(mcGetDeviceCount(&devices)); require(devices==1,"expose exactly one approved device");
   check(mcSetDevice(0));
@@ -243,7 +268,20 @@ int main() try {
     {31,17,4,2,64,false,2,false,0.0625},
     {1536,1536,32,8,128,false,0},
   };
-  for(auto c:cases) run(c,12);
+  for(auto c:cases) run(c,12,paired);
+  if(paired) {
+    // Long causal interiors, power-of-two boundaries and both sides of a key tail.
+    const ShapeCase more[]={
+      {1023,1023,32,8,128,true,1}, {1024,1024,32,32,128,true,0},
+      {1535,1535,32,8,128,true,2}, {1536,1536,32,32,128,true,1},
+      {129,257,8,1,128,false,2,false,0.0625},
+      // Head-major Q/K with token-major V, GQA and causal tails.
+      {288,288,32,8,128,true,1}, {340,340,32,8,128,true,1},
+      {400,400,32,8,128,true,1}, {452,452,32,8,128,true,1},
+      {495,495,32,8,128,true,1}
+    };
+    for(auto c:more) run(c,12,true);
+  }
   check(mcDeviceSynchronize());
   std::cout << "PASS repeatability, guards, unchanged dK/dV and analytic checks. Review sampled errors and timings.\n";
   return 0;
