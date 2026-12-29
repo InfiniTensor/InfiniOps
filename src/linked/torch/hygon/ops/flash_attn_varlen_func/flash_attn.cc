@@ -52,19 +52,37 @@ std::vector<at::Tensor> FlashAttnVarlen::Call(
   auto v_work = v.contiguous();
 
 #ifdef INFINI_OPS_HYGON_PA28
-  // PA28 prefix prefill rejects the legacy paged layout. For one sequence,
-  // gather only its live blocks in logical order and use packed varlen.
-  if (block_table && k.dim() == 4 && v.dim() == 4 &&
-      block_table->size(0) == 1 && cu_seqlens_k.numel() == 2 &&
-      max_seqlen_k > 0) {
-    const auto count = (max_seqlen_k + k.size(1) - 1) / k.size(1);
-    auto ids = block_table->select(0, 0).narrow(0, 0, count).to(at::kLong);
-    auto pack = [&](const at::Tensor& cache) {
-      return cache.index_select(0, ids).flatten(0, 1).narrow(0, 0,
-                                                             max_seqlen_k);
-    };
-    k_work = pack(k);
-    v_work = pack(v);
+  // PA28 prefix prefill rejects the legacy paged layout. Preserve the
+  // original paged cache for decode. Gather live tokens in request order
+  // for packed FlashAttention, dropping each request's last-page padding.
+  if (block_table && k.dim() == 4 && v.dim() == 4 && max_seqlen_k > 0) {
+    const int64_t batch = block_table->size(0);
+    TORCH_CHECK(batch > 0 && cu_seqlens_k.numel() == batch + 1 &&
+                    k.size(1) > 0 && k.size(1) == v.size(1),
+                "Invalid PA28 paged prefill metadata");
+    at::Tensor offsets;
+    if (batch > 1) {
+      offsets = cu_seqlens_k.to(at::kCPU, at::kLong).contiguous();
+    }
+    std::vector<at::Tensor> keys, values;
+    keys.reserve(batch);
+    values.reserve(batch);
+    for (int64_t row = 0; row < batch; ++row) {
+      const int64_t length = batch == 1 ? max_seqlen_k
+          : offsets.data_ptr<int64_t>()[row + 1] - offsets.data_ptr<int64_t>()[row];
+      TORCH_CHECK(length >= 0 && length <= max_seqlen_k &&
+                      length <= block_table->size(1) * k.size(1),
+                  "Invalid PA28 paged prefill length");
+      const auto count = (length + k.size(1) - 1) / k.size(1);
+      auto ids = block_table->select(0, row).narrow(0, 0, count).to(at::kLong);
+      auto pack = [&](const at::Tensor& cache) {
+        return cache.index_select(0, ids).flatten(0, 1).narrow(0, 0, length);
+      };
+      keys.emplace_back(pack(k));
+      values.emplace_back(pack(v));
+    }
+    k_work = batch == 1 ? keys.front() : at::cat(keys, 0);
+    v_work = batch == 1 ? values.front() : at::cat(values, 0);
     block_table.reset();
   }
 #endif
