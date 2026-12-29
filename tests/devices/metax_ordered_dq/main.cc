@@ -139,8 +139,9 @@ void run(ShapeCase c, int pairs, bool paired) {
   require(!r.try_automatic<Backward>(ctx,b,attr,sdk::Use::Retained,true),"capture intercepted");
   auto cached=r.prepare_for<Backward>(ctx,b,attr,sdk::Use::Cached);
   require(cached.provider_id()==implicit,"cached preference mismatch");
-  auto invalid=b;
-  invalid.q=Tensor(q.data(),{std::size_t(n),std::size_t(h*d)},DataType::kBFloat16,dev);
+  const Tensor flat(q.data(),{std::size_t(n),std::size_t(h*d)},DataType::kBFloat16,dev);
+  const Backward::Args invalid{flat,b.k,b.v,b.cu_seqlens_q,b.cu_seqlens_k,b.out,b.softmax_lse,
+                               b.grad_out,b.dq,b.dk,b.dv};
   require(!r.can_prepare<Backward>(ctx,invalid,attr) &&
           !r.try_automatic<Backward>(ctx,invalid,attr,sdk::Use::Retained),"invalid rank accepted");
   std::cout << "implicit " << cached.provider_id() << '\n';
