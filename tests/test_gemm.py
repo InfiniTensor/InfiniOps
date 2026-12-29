@@ -1,7 +1,7 @@
 import infini.ops
 import pytest
-import torch
 
+import torch
 from tests.utils import Payload, cuda_family_platform, get_stream, randn_strided
 
 
@@ -287,3 +287,29 @@ def test_aten_external_stream(device, implementation_index):
     finally:
         accelerator.synchronize()
     torch.testing.assert_close(snapshot, reference, rtol=1e-4, atol=1e-5)
+
+
+@pytest.mark.parametrize("rows", [1, 2])
+@pytest.mark.parametrize("k,n", [(2048, 1), (2048, 256), (2048, 6176), (8192, 272)])
+def test_gemm_decode_rows(device, implementation_index, rows, k, n):
+    if device != "cuda" or cuda_family_platform(infini.ops.Gemm) != "nvidia":
+        pytest.skip("NVIDIA BF16 specialization")
+
+    a = torch.randn(rows, k, device=device, dtype=torch.bfloat16)
+    b = (torch.randn(n, k, device=device) * k**-0.5).bfloat16().T
+    y = torch.empty(rows, n, device=device, dtype=a.dtype)
+    infini.ops.gemm(
+        a,
+        b,
+        None,
+        1.0,
+        0.0,
+        False,
+        False,
+        y,
+        stream=get_stream(device),
+        implementation_index=implementation_index,
+    )
+    torch.testing.assert_close(
+        y.float(), a.float() @ b.float(), rtol=0.008, atol=0.0001
+    )

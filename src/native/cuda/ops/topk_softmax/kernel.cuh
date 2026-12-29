@@ -206,12 +206,13 @@ __global__ void TopkSoftmaxWarpKernel(
     int32_t num_experts, int32_t topk, bool renormalize, float softcap,
     float min_sum = 0.0f, const void* __restrict__ shared_logits = nullptr,
     int64_t shared_stride = 0, int32_t shared_expert = -1,
-    int32_t out_stride = 0) {
+    int32_t out_stride = 0, int64_t input_stride = 0) {
   constexpr int kSlots = 8;
   const unsigned full = 0xffffffffu;
   const int lane = static_cast<int>(threadIdx.x);
   const int32_t token = static_cast<int32_t>(blockIdx.x);
-  const int64_t input_offset = static_cast<int64_t>(token) * num_experts;
+  const int64_t input_offset =
+      static_cast<int64_t>(token) * (input_stride ? input_stride : num_experts);
   const int64_t output_offset =
       static_cast<int64_t>(token) * (out_stride ? out_stride : topk);
 

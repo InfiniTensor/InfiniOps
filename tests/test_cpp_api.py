@@ -1047,3 +1047,64 @@ _POLYMORPHIC_CONTEXT_SOURCE = textwrap.dedent(
     }
     """
 ).lstrip()
+
+
+def test_nvidia_qsa_dispatch(tmp_path, pytestconfig):
+    """Both attention overloads require SM80, including automatic dispatch."""
+    import infini.ops
+
+    import torch
+
+    devices = pytestconfig.getoption("--devices")
+
+    if devices and not {"nvidia", "cuda"}.intersection(devices):
+        pytest.skip("NVIDIA was not selected")
+
+    op = getattr(infini.ops, "QsaSparsePagedAttention", None)
+
+    if (
+        not torch.cuda.is_available()
+        or not op
+        or 0 not in op.active_implementation_indices("nvidia")
+    ):
+        pytest.skip("Requires the NVIDIA QSA provider")
+
+    binary = _compile_cpp(tmp_path, "qsa_dispatch", _QSA_DISPATCH_SOURCE)
+    _run([str(binary), str(torch.cuda.get_device_capability(0)[0])])
+
+
+_QSA_DISPATCH_SOURCE = textwrap.dedent(
+    r"""
+    #include <infini/ops.h>
+    #include <cstdlib>
+
+    int main(int argc, char** argv) {
+      using namespace infini::ops;
+      if (argc != 2) return 1;
+      const bool expected = std::atoi(argv[1]) >= 8;
+      const Device device{Device::Type::kNvidia, 0};
+      // CanMake inspects metadata without reading tensor storage.
+      alignas(16) float storage[4]{};
+      auto tensor = [&](Tensor::Shape shape, DataType dtype = DataType::kInt32) {
+        return Tensor{storage, shape, dtype, device};
+      };
+      const auto bf = DataType::kBFloat16;
+      auto q = tensor({1, 8, 256}, bf);
+      auto k = tensor({1, 4, 1, 256}, bf);
+      auto ids = tensor({1, 514});
+      auto table = tensor({1, 1});
+      auto req = tensor({1});
+      auto kv = tensor({2, 1, 4, 1, 256}, bf);
+      auto partial = tensor({8, 8, 258}, DataType::kFloat32);
+      Config config;
+      for (int i = 0; i < 2; ++i) {
+        if (i) config.set_implementation_index(0);
+        if (QsaSparsePagedAttention::CanMake(config, q, k, k, ids, table, req, q) != expected)
+          return 2;
+        if (QsaSparsePagedAttention::CanMake(config, q, kv, ids, partial, q) != expected)
+          return 3;
+      }
+      return 0;
+    }
+    """
+)
