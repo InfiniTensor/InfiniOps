@@ -51,7 +51,7 @@ class CudaTopkSoftmaxSharedRoute : public TopkSoftmaxSharedRoute {
                   static_cast<int32_t>(topk_), renormalize_, softcap, min_sum,
                   shared_logits.data(), static_cast<int64_t>(shared_stride_),
                   static_cast<int32_t>(shared_expert_),
-                  static_cast<int32_t>(topk_ + 1));
+                  static_cast<int32_t>(topk_ + 1), gating_output.stride(0));
         },
         "CudaTopkSoftmaxSharedRoute::operator()");
     if (cudaGetLastError() != cudaSuccess) {

@@ -33,6 +33,12 @@ class DevicePropertyCache {
   }
 };
 
+inline bool HasComputeCapabilityMajor(int device, int minimum) {
+  int major = 0;
+  return cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor,
+                                device) == cudaSuccess && major >= minimum;
+}
+
 inline int QueryMaxThreadsPerBlock() {
   return DevicePropertyCache::GetCurrentDeviceProps().maxThreadsPerBlock;
 }

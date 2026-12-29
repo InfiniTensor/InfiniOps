@@ -1,8 +1,8 @@
-from tests.contract_checks import check_in_child
 import infini.ops
 import pytest
-import torch
 
+import torch
+from tests.contract_checks import check_in_child
 from tests.utils import get_stream
 
 if not hasattr(infini.ops, "TopkSoftmaxSharedRoute"):
@@ -12,9 +12,17 @@ if not hasattr(infini.ops, "TopkSoftmaxSharedRoute"):
     )
 
 
-def test_single_merged_row(device, implementation_index):
+@pytest.mark.parametrize("rows, stride", [(1, 257), (2, 272)])
+def test_merged_rows(device, implementation_index, rows, stride):
     both = torch.arange(257, device=device, dtype=torch.bfloat16).view(1, -1)
-    weights = torch.empty((1, 9), device=device, dtype=torch.float32)
+    packed = torch.zeros(rows, stride, device=device, dtype=both.dtype)
+    packed[0, :257] = both[0]
+
+    if rows == 2:
+        packed[1, :257] = both[0].flip(0)
+
+    both = packed[:, :257]
+    weights = torch.empty((rows, 9), device=device, dtype=torch.float32)
     ids = torch.empty_like(weights, dtype=torch.int32)
     infini.ops.topk_softmax_shared_route(
         both[:, :256],
@@ -29,6 +37,14 @@ def test_single_merged_row(device, implementation_index):
         stream=get_stream(device),
         implementation_index=implementation_index,
     )
+    torch.testing.assert_close(weights[:, 8], both[:, 256].float().sigmoid())
+
+    if rows == 2:
+        torch.testing.assert_close(
+            ids[1, :8], torch.arange(8, device=device, dtype=torch.int32)
+        )
+        torch.testing.assert_close(weights[1, :8], both[1, :8].float().softmax(0))
+
     torch.testing.assert_close(
         ids[0, :8], torch.arange(255, 247, -1, device=device, dtype=torch.int32)
     )

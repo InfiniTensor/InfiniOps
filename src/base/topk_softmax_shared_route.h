@@ -76,12 +76,11 @@ class TopkSoftmaxSharedRoute : public Operator<TopkSoftmaxSharedRoute> {
       INFINI_OPS_INVALID(
           "topk_softmax_shared_route: requires 1 <= topk <= min(experts,16) "
           "and experts <= 256");
-    // A single row may be a slice of the merged router/shared projection.
-    // Only multi-row inputs require a packed leading stride.
+    // Merged projections may append shared logits and padding to each row.
     if (gating_output.stride(1) != 1 ||
         (tokens_ > 1 &&
-         gating_output.stride(0) != static_cast<ptrdiff_t>(num_experts_)))
-      INFINI_OPS_INVALID("Expected packed rows of router logits");
+         gating_output.stride(0) < static_cast<ptrdiff_t>(num_experts_)))
+      INFINI_OPS_INVALID("Expected non-overlapping rows of router logits");
     for (const auto& tensor :
          {topk_weights, topk_indices, token_expert_indices}) {
       if (!(tensor.IsContiguous() && tensor.device() == gating_output.device()))
