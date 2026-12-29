@@ -388,12 +388,18 @@ __global__ void collapse_groups(const __maca_bfloat16 *src_k, const __maca_bfloa
   }
 }
 
+#if defined(INFINIOPS_METAX_MCFLASH_ORDERED_DQ)
+#include "ordered_dq.cuh"
+#endif
+
 class TrainingBackwardPlan final : public sdk::Implementation<Backward> {
   Descriptors owner_;
   TrainingWorkspace w_;
+  [[maybe_unused]] bool ordered_;
 public:
-  explicit TrainingBackwardPlan(const Backward::Args &a)
-      : w_(a.q.size(0), a.k.size(0), a.q.size(1), a.q.size(2), a.q.size(1) != a.k.size(1)) {}
+  explicit TrainingBackwardPlan(const Backward::Args &a, bool ordered)
+      : w_(a.q.size(0), a.k.size(0), a.q.size(1), a.q.size(2), a.q.size(1) != a.k.size(1)),
+        ordered_(ordered) {}
   std::size_t workspace_size_in_bytes() const override { return w_.bytes; }
   bool capture_safe() const override { return false; }
 
@@ -453,6 +459,13 @@ public:
       training_check(mcPeekAtLastError(), "MetaX D72 FP32 value gradient");
     }
 #endif
+#if defined(INFINIOPS_METAX_MCFLASH_ORDERED_DQ)
+    if (ordered_) {
+      if (dim == 64) ordered_dq::submit<64>(a, scale, at.causal, stream);
+      else ordered_dq::submit<128>(a, scale, at.causal, stream);
+      training_check(mcPeekAtLastError(), "MetaX ordered packed dQ");
+    }
+#endif
     if (h!=hk) {
       using B = __maca_bfloat16;
       const int elements = keys*hk*dim;
@@ -471,18 +484,37 @@ struct metax_maca_mcflash_attention final {
 
 void metax_maca_mcflash_attention::publish(sdk::Registry &registry) {
   const auto grad_id = std::string("metax.mcflash.varlen_backward:") + Backward::hash;
-  registry.add<Backward>({grad_id, Backward::hash,
-    [](const Context &ctx, const Backward::Args &a, const Backward::Attrs &at) {
-      if (!metax::owns_stream(ctx) || !trainable(a,at,a.softmax_lse) ||
-          !dense_aligned(a.grad_out,16) || !dense_aligned(a.dq,16) ||
-          !dense_aligned(a.dk,16) || !dense_aligned(a.dv,16))
-        return Support::No("MetaX native packed attention backward unsupported");
+  const auto qualify = [](const Context &ctx, const Backward::Args &a, const Backward::Attrs &at) {
+    if (!metax::owns_stream(ctx) || !trainable(a,at,a.softmax_lse) ||
+        !dense_aligned(a.grad_out,16) || !dense_aligned(a.dq,16) ||
+        !dense_aligned(a.dk,16) || !dense_aligned(a.dv,16))
+      return Support::No("MetaX native packed attention backward unsupported");
+    return Support::Yes();
+  };
+  registry.add<Backward>({grad_id, Backward::hash, qualify,
+    [](const Context &, const Backward::Args &a, const Backward::Attrs &) {
+      return std::make_unique<TrainingBackwardPlan>(a, false);
+    }, device});
+#if defined(INFINIOPS_METAX_MCFLASH_ORDERED_DQ)
+  const auto ordered_id = std::string("metax.mcflash.varlen_backward.ordered_dq_64_128:") + Backward::hash;
+  registry.add_variant<Backward>({ordered_id, Backward::hash,
+    [qualify](const Context &ctx, const Backward::Args &a, const Backward::Attrs &at) {
+      if (auto ok = qualify(ctx, a, at); !ok) return ok;
+      if (a.q.size(2) == 64 || a.q.size(2) == 128) {
+        int wave = 0;
+        if (mcDeviceGetAttribute(&wave, mcDeviceAttributeWarpSize, ctx.device.index()) != mcSuccess || wave != 64)
+          return Support::No("MetaX ordered dQ requires wave64");
+      }
       return Support::Yes();
     },
     [](const Context &, const Backward::Args &a, const Backward::Attrs &) {
-      return std::make_unique<TrainingBackwardPlan>(a);
+      // D72 keeps its separate, already qualified vendor + dV path.
+      return std::make_unique<TrainingBackwardPlan>(a, a.q.size(2) == 64 || a.q.size(2) == 128);
     }, device});
+  registry.set_default<Backward>(device, ordered_id);
+#else
   registry.set_default<Backward>(device, grad_id);
+#endif
 
   const auto id = std::string("metax.mcflash.varlen:") + Contract::hash;
   const auto make_plan = [](const Context &, const Contract::Args &a, const Contract::Attrs &) {
