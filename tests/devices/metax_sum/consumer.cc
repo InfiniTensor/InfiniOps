@@ -251,6 +251,71 @@ void test_dense_tail(Context ctx, std::size_t cols, bool candidate) {
   std::cout << "PASS dense tail 450 heights x " << cols << "\n";
 }
 
+// A leading singleton leaves the collapsed mcDNN descriptors unchanged,
+// but deliberately bypasses the 2-D fast path. Exercise the same prepared
+// plans on a second stream and on storage offset by one BF16 word.
+void test_dense_edges(Context ctx, std::size_t rows, std::size_t cols, bool specialized) {
+  using Word = std::uint16_t;
+  constexpr auto dtype = DataType::kBFloat16;
+  constexpr Word guard = 0x4391;
+  const auto n = rows * cols;
+  auto in = allocate((n + 2) * sizeof(Word)), out = allocate((cols + 2) * sizeof(Word));
+  auto x = [&](unsigned offset, bool folded) {
+    return Tensor(static_cast<Word *>(in.get()) + offset,
+                  folded ? Tensor::Shape{1, rows, cols} : Tensor::Shape{rows, cols}, dtype, ctx.device);
+  };
+  auto y = [&](unsigned offset, bool folded) {
+    return Tensor(static_cast<Word *>(out.get()) + offset,
+                  folded ? Tensor::Shape{1, cols} : Tensor::Shape{cols}, dtype, ctx.device);
+  };
+  auto dense = functional::prepare_sum(ctx, x(0, false), y(0, false), {std::vector<std::int64_t>{-2}, false});
+  auto control = functional::prepare_sum(ctx, x(0, true), y(0, true), {std::vector<std::int64_t>{1}, false});
+  if (dense.workspace_size_in_bytes() != (specialized ? 0 : control.workspace_size_in_bytes()))
+    throw std::runtime_error("dense column Sum boundary dispatch");
+  Stream other;
+  auto scratch = allocate(control.workspace_size_in_bytes());
+  std::vector<Word> data(n + 2), after(n + 2), poison(cols + 2, guard);
+  for (unsigned offset : {0u, 1u}) {
+    if (offset) ctx.stream = other.value;
+    std::fill(data.begin(), data.end(), guard);
+    auto *p = data.data() + offset;
+    std::fill_n(p, n, Word{0});
+    for (std::size_t j = 0; j < cols; ++j) {
+      p[(rows - 1) * cols + j] = encode<Word>(float((j + offset) % 61 + 1));
+      if (j % 8 == 1) p[j] = 0x7fc3; // quiet NaN
+      if (j % 8 == 2) p[512 * cols + j] = 0xff81; // signaling NaN
+      if (j % 8 == 3) { p[j] = 0x7f80; p[cols + j] = 0xff80; }
+      if (j % 8 == 4) { p[j] = 0xffc5; p[512 * cols + j] = 0x7fc3; }
+      if (j % 8 == 5) { p[j] = 0x7f7f; p[cols + j] = 0xff7f; }
+      if (j % 8 == 6) p[j] = 0x0001;
+      if (j % 8 == 7) p[j] = 0x8000;
+    }
+    check(mcMemcpy(in.get(), data.data(), data.size() * sizeof(Word), mcMemcpyHostToDevice));
+    auto run = [&](auto &op, bool folded) {
+      check(mcMemcpy(out.get(), poison.data(), poison.size() * sizeof(Word), mcMemcpyHostToDevice));
+      ctx.workspace_size_in_bytes = op.workspace_size_in_bytes();
+      ctx.workspace = ctx.workspace_size_in_bytes ? scratch.get() : nullptr;
+      op.run(ctx, {x(offset, folded), y(offset, folded)});
+      check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+      auto result = poison;
+      check(mcMemcpy(result.data(), out.get(), result.size() * sizeof(Word), mcMemcpyDeviceToHost));
+      check(mcMemcpy(after.data(), in.get(), after.size() * sizeof(Word), mcMemcpyDeviceToHost));
+      if (data != after || result.back() != guard || result[offset ? 0 : cols] != guard ||
+          result[offset] != encode<Word>(float(1 + offset)))
+        throw std::runtime_error("dense column Sum boundary write or tail");
+      return result;
+    };
+    const auto expected = run(control, true);
+    const auto actual = run(dense, false);
+    if (expected != actual) {
+      const auto i = std::mismatch(expected.begin(), expected.end(), actual.begin()).first - expected.begin();
+      std::cerr << "dense edge " << rows << "x" << cols << " offset " << offset << " word " << i
+                << " expected " << expected[i] << " actual " << actual[i] << "\n";
+      throw std::runtime_error("dense column Sum differs from folded mcDNN");
+    }
+  }
+}
+
 const Policy four{"metax.maca.sum.four"};
 
 template <bool Four>
@@ -880,6 +945,15 @@ int main(int argc, char **argv) {
                      std::string(argv[2]) == "--dense-tail-reference")) {
       for (auto cols : {1024u, 4096u})
         test_dense_tail(ctx, cols, std::string(argv[2]) == "--dense-tail");
+      return 0;
+    }
+    if (argc == 3 && std::string(argv[2]) == "--dense-edges") {
+      for (auto cols : {1024u, 4096u}) {
+        for (auto rows : {575u, 576u, 577u, 825u, 1024u, 1025u, 1026u})
+          test_dense_edges(ctx, rows, cols, rows >= 576 && rows <= 1025);
+        for (auto width : {cols - 1, cols + 1}) test_dense_edges(ctx, 577, width, false);
+      }
+      std::cout << "PASS dense edge and fallback comparisons\n";
       return 0;
     }
     const bool check_workspace = argc < 3 || std::string(argv[2]) != "--baseline";

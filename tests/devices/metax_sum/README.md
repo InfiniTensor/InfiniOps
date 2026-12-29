@@ -129,3 +129,10 @@ workspace and uses an independent producer gate for three heights per
 width. The packed regression covers exceptional values against the original
 staged reduction. Reject on any difference, gate timeout or runtime error.
 The independent device and bridge tests must precede any training trial.
+
+Run `metax_sum 0 --dense-edges` with the experimental SDK on its qualified
+stack. The additional 18 cases use a rank-three mcDNN control with the
+same collapsed descriptors. Each rebinds the prepared plan on another
+stream with shifted input and output. Both row boundaries, neighboring
+widths, competing NaN payloads, infinities and output guards are checked
+by storage bits. Out-of-range cases must retain the control workspace.
