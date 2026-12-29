@@ -12,8 +12,12 @@ template <>
 class Operator<Triu, Device::Type::kCambricon> : public Triu {
  public:
   static bool supports(const Tensor x, int64_t, const Tensor y) {
+    const auto element_size = x.element_size();
     if (x.device().type() != Device::Type::kCambricon ||
-        x.device().index() < 0 || x.dtype() != DataType::kFloat32 ||
+        x.device().index() < 0 ||
+        (x.dtype() != DataType::kFloat16 &&
+         x.dtype() != DataType::kBFloat16 &&
+         x.dtype() != DataType::kFloat32) ||
         y.dtype() != x.dtype() || x.shape() != y.shape() ||
         x.device() != y.device() || x.ndim() < 2 || !x.IsContiguous() ||
         !y.IsContiguous() || !x.data() || !y.data())
@@ -25,9 +29,9 @@ class Operator<Triu, Device::Type::kCambricon> : public Triu {
     }
     const auto a = reinterpret_cast<uintptr_t>(x.data()),
                b = reinterpret_cast<uintptr_t>(y.data());
-    if (a % sizeof(float) || b % sizeof(float)) return false;
-    return a == b || (a > b ? a - b >= count * sizeof(float)
-                            : b - a >= count * sizeof(float));
+    if (a % element_size || b % element_size) return false;
+    return a == b || (a > b ? a - b >= count * element_size
+                            : b - a >= count * element_size);
   }
   Operator(const Tensor x, int64_t diagonal, Tensor y) : Triu(x, diagonal, y) {}
   void operator()(const Tensor x, int64_t diagonal, Tensor y) const override {
@@ -36,12 +40,14 @@ class Operator<Triu, Device::Type::kCambricon> : public Triu {
         y.shape() != out_shape_ || y.strides() != out_strides_ ||
         y.dtype() != out_type_ || x.device().index() != device_index_)
       throw std::invalid_argument(
-          "Cambricon Triu prepared FP32 metadata changed");
+          "Cambricon Triu prepared metadata changed");
     DenseTriangleLaunch(static_cast<cnrtQueue_t>(stream_), x.data(), y.data(),
                         y.numel(), y.size(-2), y.size(-1), diagonal, false,
-                        sizeof(float));
+                        x.element_size());
     CNRT_CHECK(cnrtGetLastError());
   }
+
+  bool capture_safe() const override { return true; }
 };
 }  // namespace infini::ops
 #endif

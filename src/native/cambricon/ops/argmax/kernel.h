@@ -14,16 +14,20 @@ class Operator<Argmax, Device::Type::kCambricon> : public Argmax {
  public:
   static bool supports(const Tensor x, const std::optional<int64_t> dim,
                        bool keepdim, const Tensor y) {
+    const auto element_size = x.element_size();
     if (x.device().type() != Device::Type::kCambricon ||
-        x.device().index() < 0 || x.dtype() != DataType::kFloat32 ||
+        x.device().index() < 0 ||
+        (x.dtype() != DataType::kFloat16 &&
+         x.dtype() != DataType::kBFloat16 &&
+         x.dtype() != DataType::kFloat32) ||
         !x.numel() || x.numel() > INT_MAX || !x.IsContiguous() || !x.data() ||
         dim || keepdim || x.device() != y.device() || y.ndim() != 0 ||
         y.dtype() != DataType::kInt64 || !y.IsContiguous() || !y.data())
       return false;
     const auto a = reinterpret_cast<uintptr_t>(x.data()),
                b = reinterpret_cast<uintptr_t>(y.data());
-    if (a % sizeof(float) || b % alignof(int64_t)) return false;
-    return b > a ? b - a >= x.numel() * sizeof(float)
+    if (a % element_size || b % alignof(int64_t)) return false;
+    return b > a ? b - a >= x.numel() * element_size
                  : a - b >= sizeof(int64_t);
   }
   Operator(const Tensor x, const std::optional<int64_t> dim, bool keepdim,
@@ -37,10 +41,11 @@ class Operator<Argmax, Device::Type::kCambricon> : public Argmax {
         y.dtype() != out_type_ || x.device().index() != device_index_ ||
         dim != dim_ || keepdim != keepdim_)
       throw std::invalid_argument(
-          "Cambricon Argmax prepared FP32 metadata changed");
+          "Cambricon Argmax prepared metadata changed");
     CambriconArgmaxLaunch(static_cast<cnrtQueue_t>(stream_), x.data(), y.data(),
-                          static_cast<int32_t>(x.numel()), sizeof(float),
-                          0x7f800000U);
+                          static_cast<int32_t>(x.numel()), x.element_size(),
+                          x.dtype() == DataType::kFloat16 ? 0x7c00U
+                                                          : 0x7f80U);
     CNRT_CHECK(cnrtGetLastError());
   }
 };

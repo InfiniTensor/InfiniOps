@@ -915,8 +915,9 @@ def test_linked_implementations_require_explicit_scan_flag(monkeypatch, tmp_path
     monkeypatch.setattr(module, "_BASE_DIR", base_dir)
     monkeypatch.setattr(module, "_GENERATION_DIR", tmp_path / "generated")
 
-    assert "silu_and_mul" not in module._get_all_ops(["metax"])
-    assert "silu_and_mul" not in module._get_all_ops(["moore"], with_linked=True)
+    assert module._get_all_ops(["metax"])["silu_and_mul"] == []
+    without_platform = module._get_all_ops(["moore"], with_linked=True)
+    assert without_platform["silu_and_mul"] == []
     linked_ops = module._get_all_ops(["metax"], with_linked=True)
     assert {implementation.path for implementation in linked_ops["silu_and_mul"]} == {
         vllm_header,
@@ -1329,7 +1330,7 @@ def test_optional_provider_flags_with_absolute_source_root(monkeypatch):
         "w4_marlin_repack",
         "w4_marlin_parameters",
     ):
-        assert name not in off
+        assert off[name] == []
         assert on[name]
 
 

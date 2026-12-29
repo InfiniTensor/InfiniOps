@@ -71,6 +71,8 @@ class Operator<ReshapeAndCacheFlash, Device::Type::kCambricon>
         "CambriconReshapeAndCacheFlash::operator()");
   }
 
+  bool capture_safe() const override { return true; }
+
  private:
   int core_per_cluster_{0};
   int cluster_count_{0};
