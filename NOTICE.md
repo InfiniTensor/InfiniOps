@@ -10,7 +10,7 @@
 | InfiniOps | `master` `b4ad71b`（本 PR 基线） |
 | NineToothed | CI 锁定的 `bf8d7c4` |
 | ntops.lab | CI 锁定的 `82cba6c` |
-| InfiniLM | `main` `422b08c`（模型支持事实核对口径；2026-12-28 上游已推进到 `9773c66`，为 mamba 前缀复用修复，不涉及本 PR 算子） |
+| InfiniLM | `main` `422b08c`（模型支持事实核对口径；2026-12-29 上游已推进到 `7299f5e`（含 mamba / MoE / GDN 图捕获等性能提交，均不涉及本 PR 算子）） |
 
 - InfiniOps 的许可证为 Apache-2.0，沿用仓库根 `LICENSE` 与 `LICENSES/`；本 PR 不另设许可。
 - 模型权重、数据集不属于本 PR 内容；本 PR 只含算子源码与验证脚本。
