@@ -722,12 +722,30 @@ void test_packed_columns(Context ctx, std::size_t rows, std::size_t cols, bool k
     throw std::runtime_error("packed column Sum extension not selected");
 
   auto baseline = reg.prepare<Sum>(ctx, {contiguous, y}, attrs, dense);
+  // Same collapsed descriptor [1, rows, cols, 1] as the packed plan
+  // after staging. The leading singleton keeps this control outside the
+  // 2-D dense column specialization, which uses zero scratch.
+  const Tensor ref_x(copy.get(), {1, rows, cols}, dtype, ctx.device);
+  const Tensor ref_y(static_cast<Word *>(out.get()) + 1,
+                     keep ? Tensor::Shape{1, 1, cols} : Tensor::Shape{1, cols}, dtype, ctx.device);
+  const Sum::Attrs ref_attrs{std::vector<std::int64_t>{1}, keep};
+  auto reference = reg.prepare<Sum>(ctx, {ref_x, ref_y}, ref_attrs, dense);
   auto plan = extended ? reg.prepare<Sum>(ctx, {view(0), y}, attrs)
                        : reg.prepare<Sum>(ctx, {view(0), y}, attrs, packed);
   const auto bytes = plan.workspace_size_in_bytes();
-  if (plan.provider_id() != packed.provider_id || plan.capture_safe() ||
-      bytes != n * sizeof(Word) + baseline.workspace_size_in_bytes())
-    throw std::runtime_error("packed column Sum plan or scratch size");
+  const auto staging = n * sizeof(Word);
+  const auto dense_bytes = baseline.workspace_size_in_bytes();
+  const auto ref_bytes = reference.workspace_size_in_bytes();
+  std::cout << "packed-control " << rows << " " << cols << " " << keep << " "
+            << plan.provider_id() << " " << plan.capture_safe() << " "
+            << bytes << " " << staging << " " << dense_bytes << " " << ref_bytes << std::endl;
+  if (plan.provider_id() != packed.provider_id || plan.capture_safe())
+    throw std::runtime_error("packed column Sum plan ID or capture");
+  if (reference.provider_id() != dense.provider_id || reference.capture_safe() ||
+      (dense_bytes != 0 && dense_bytes != ref_bytes))
+    throw std::runtime_error("packed column Sum reference plan or scratch");
+  if (bytes < staging || bytes - staging != ref_bytes)
+    throw std::runtime_error("packed column Sum scratch size");
   auto space = allocate(bytes + 512);
   auto *base = static_cast<unsigned char *>(space.get());
   ctx.workspace = base + 256;
@@ -768,17 +786,20 @@ void test_packed_columns(Context ctx, std::size_t rows, std::size_t cols, bool k
     }
     check(mcMemcpy(in.get(), src.data(), src.size() * sizeof(Word), mcMemcpyHostToDevice));
     check(mcMemcpy(copy.get(), dest.data(), dest.size() * sizeof(Word), mcMemcpyHostToDevice));
-    auto launch = [&](auto &op, const Tensor &x, auto &result) {
+    auto launch = [&](auto &op, const Tensor &x, const Tensor &target, auto &result) {
       check(mcMemcpy(out.get(), poison.data(), poison.size() * sizeof(Word), mcMemcpyHostToDevice));
       auto call = ctx;
       call.workspace_size_in_bytes = op.workspace_size_in_bytes();
-      op.run(call, {x, y});
+      op.run(call, {x, target});
       check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
       check(mcMemcpy(result.data(), out.get(), result.size() * sizeof(Word), mcMemcpyDeviceToHost));
     };
-    launch(baseline, contiguous, expected);
+    launch(baseline, contiguous, y, expected);
+    launch(reference, ref_x, ref_y, actual);
+    if (expected != actual)
+      throw std::runtime_error("dense column Sum differs from folded reference");
     check(mcMemcpy(base, scratch.data(), scratch.size(), mcMemcpyHostToDevice));
-    launch(plan, view(offset), actual);
+    launch(plan, view(offset), y, actual);
     check(mcMemcpy(after.data(), in.get(), after.size() * sizeof(Word), mcMemcpyDeviceToHost));
     check(mcMemcpy(scratch.data(), base, scratch.size(), mcMemcpyDeviceToHost));
     auto untouched = [](unsigned char value) { return value == 0xa5; };
