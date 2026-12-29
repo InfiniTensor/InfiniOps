@@ -418,7 +418,50 @@ __global__ void sum_columns(const BF16 *input, BF16 *output, unsigned width) {
   if (!row) output[col] = BF16(sums[0][threadIdx.x]);
 }
 
+#ifdef INFINIOPS_METAX_DENSE_COLUMN_TREE
+// The four-column wave follows the fixed 512-slot FP32 tree. Each of
+// 16 lanes per column owns 32 slots. Inactive rows add nothing. All
+// lanes reach every shuffle, and only the first four store a result.
+__global__ void dense_tail_sum(const BF16 *input, BF16 *output, unsigned width, unsigned rows) {
+  constexpr unsigned lanes_per_column = 16, columns = 4;
+  constexpr unsigned groups = 512 / lanes_per_column;
+  const unsigned lane = threadIdx.x;
+  const unsigned col = blockIdx.x * columns + lane % columns;
+  float partial[groups]{};
+#pragma unroll
+  for (unsigned chunk = 0; chunk < 3 * 512; chunk += 512) {
+#pragma unroll
+    for (unsigned i = 0; i < groups; ++i) {
+      const unsigned row = chunk + i * lanes_per_column + lane / columns;
+      if (row < rows)
+        partial[i] = ordered_add(partial[i], float(input[row * width + col]));
+    }
+  }
+#pragma unroll
+  for (unsigned step = groups / 2; step; step /= 2) {
+#pragma unroll
+    for (unsigned i = 0; i < step; ++i)
+      partial[i] = ordered_add(partial[i], partial[i + step]);
+  }
+  float value = partial[0];
+#pragma unroll
+  for (int step = 32; step >= 4; step /= 2)
+    value = ordered_add(value, __shfl_down_sync(~0ULL, value, step, 64));
+  if (lane < columns) output[col] = BF16(value);
+}
+
+bool dense_tail_layout(const Tensor &x) {
+  return x.ndim() == 2 && x.dtype() == DataType::kBFloat16 &&
+         x.size(0) >= 576 && x.size(0) <= 1025 &&
+         (x.size(1) == 1024 || x.size(1) == 4096) &&
+         x.stride(0) == x.size(1) && x.stride(1) == 1 && x.IsContiguous();
+}
+#endif
+
 bool dense_columns(const Tensor &x, std::size_t axis) {
+#ifdef INFINIOPS_METAX_DENSE_COLUMN_TREE
+  if (axis == 0 && dense_tail_layout(x)) return pinned_sum_tree(x);
+#endif
   if (axis != 0 || x.ndim() != 2 || x.dtype() != DataType::kBFloat16 ||
       x.size(0) != 4096 || (x.size(1) != 1152 && x.size(1) != 4304) || !x.IsContiguous())
     return false;
@@ -442,6 +485,14 @@ class ColumnPlan final : public sdk::Implementation<Contract> {
     const auto width = static_cast<unsigned>(args.out.numel());
     const auto *input = static_cast<const BF16 *>(args.input.data());
     auto *output = static_cast<BF16 *>(const_cast<void *>(args.out.data()));
+#ifdef INFINIOPS_METAX_DENSE_COLUMN_TREE
+    if (dense_tail_layout(args.input)) {
+      dense_tail_sum<<<width / 4, 64, 0, stream>>>(
+          input, output, width, static_cast<unsigned>(args.input.size(0)));
+      metax_training::Backend::check_launch();
+      return;
+    }
+#endif
     if (args.input.IsContiguous()) {
       sum_columns<<<width / tile_columns, dim3(tile_columns, tile_rows), 0, stream>>>(input, output, width);
     } else {

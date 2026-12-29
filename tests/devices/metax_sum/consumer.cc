@@ -159,6 +159,98 @@ struct Gate {
   }
 };
 
+// Walk every admitted height. The same finite-data oracle must also pass
+// against an independent frozen build before enabling the candidate.
+void test_dense_tail(Context ctx, std::size_t cols, bool candidate) {
+  using Word = std::uint16_t;
+  constexpr auto dtype = DataType::kBFloat16;
+  constexpr Word guard = 0x4321;
+  constexpr unsigned max_rows = 1025;
+  std::vector<Word> data(max_rows * cols + 2, guard), actual(cols + 2), expected(cols + 2, guard);
+  std::vector<float> slots(512 * cols), fold(slots.size());
+  std::uint32_t seed = 143;
+  for (unsigned row = 0; row < max_rows; ++row) {
+    for (unsigned col = 0; col < cols; ++col) {
+      seed = 1664525u * seed + 1013904223u;
+      Word word = static_cast<Word>((seed & 0x807fu) | ((104u + (seed >> 26)) << 7));
+      if (col == 0) word = encode<Word>(1.f);
+      if (col == 1) word = 0x8000;
+      if (col == 2) word = encode<Word>(row == 0 ? 0x1p80f : row == 1 ? 7.f :
+                                        row == 512 ? -0x1p80f : row == 575 ? 2.f : 0.f);
+      if (col == 3) word = encode<Word>(row == 0 ? 1.f : row == 1 ? 1.f / 256 : 0.f);
+      if (col == 4) word = encode<Word>(row == 1024 ? 3.f : 0.f);
+      data[1 + row * cols + col] = word;
+    }
+  }
+  auto in = allocate(2 * data.size()), out = allocate(2 * actual.size());
+  check(mcMemcpy(in.get(), data.data(), 2 * data.size(), mcMemcpyHostToDevice));
+  Stream other, producer;
+  Event ready;
+  const auto original = ctx.stream;
+  for (unsigned rows = 1; rows <= max_rows; ++rows) {
+    for (unsigned col = 0; col < cols; ++col) {
+      std::uint32_t bits = std::uint32_t(data[1 + (rows - 1) * cols + col]) << 16;
+      float value;
+      std::memcpy(&value, &bits, sizeof(value));
+      slots[((rows - 1) % 512) * cols + col] += value;
+    }
+    if (rows < 576) continue;
+    fold = slots;
+    for (std::size_t gap = fold.size() / 2; gap >= cols; gap /= 2)
+      for (std::size_t i = 0; i < gap; ++i) fold[i] += fold[i + gap];
+    for (unsigned col = 0; col < cols; ++col) {
+      std::uint32_t bits;
+      std::memcpy(&bits, &fold[col], sizeof(bits));
+      expected[1 + col] = static_cast<Word>((bits + 0x7fffu + ((bits >> 16) & 1u)) >> 16);
+    }
+    std::fill(actual.begin(), actual.end(), guard);
+    check(mcMemcpy(out.get(), actual.data(), 2 * actual.size(), mcMemcpyHostToDevice));
+    const bool keep = rows % 2;
+    Tensor x(static_cast<Word *>(in.get()) + 1, {rows, cols}, dtype, ctx.device);
+    Tensor y(static_cast<Word *>(out.get()) + 1,
+             keep ? Tensor::Shape{1, cols} : Tensor::Shape{cols}, dtype, ctx.device);
+    ctx.stream = original;
+    ctx.workspace = nullptr;
+    ctx.workspace_size_in_bytes = 0;
+    auto plan = functional::prepare_sum(ctx, x, y, {std::vector<std::int64_t>{keep ? -2 : 0}, keep});
+    const auto bytes = plan.workspace_size_in_bytes();
+    if (candidate && bytes) throw std::runtime_error("dense tail path requested workspace");
+    auto scratch = allocate(bytes);
+    ctx.workspace = scratch.get();
+    ctx.workspace_size_in_bytes = bytes;
+    if (keep) ctx.stream = other.value;
+    const auto stream = static_cast<mcStream_t>(ctx.stream);
+    plan.run(ctx, {x, y});
+    check(mcStreamSynchronize(stream));
+    if (candidate && (rows == 577 || rows == 825 || rows == 1025)) {
+      Gate gate;
+      struct Release {
+        Gate &gate;
+        mcStream_t stream;
+        ~Release() { gate.released = true; mcStreamSynchronize(stream); }
+      } release{gate, producer.value};
+      check(mcLaunchHostFunc(producer.value, Gate::wait, &gate));
+      check(mcEventRecord(ready.value, producer.value));
+      check(mcStreamWaitEvent(stream, ready.value, 0));
+      plan.run(ctx, {x, y});
+      gate.released = true;
+      check(mcStreamSynchronize(stream));
+      if (gate.timeout.load()) throw std::runtime_error("dense tail host blocked");
+    }
+    check(mcMemcpy(actual.data(), out.get(), 2 * actual.size(), mcMemcpyDeviceToHost));
+    if (actual != expected) {
+      auto i = std::mismatch(actual.begin(), actual.end(), expected.begin()).first - actual.begin();
+      std::cerr << "dense tail mismatch " << rows << "x" << cols << " at " << i
+                << " actual " << actual[i] << " expected " << expected[i] << "\n";
+      throw std::runtime_error("dense tail bits or guard changed");
+    }
+  }
+  std::vector<Word> after(data.size());
+  check(mcMemcpy(after.data(), in.get(), 2 * data.size(), mcMemcpyDeviceToHost));
+  if (data != after) throw std::runtime_error("dense tail mutated input");
+  std::cout << "PASS dense tail 450 heights x " << cols << "\n";
+}
+
 const Policy four{"metax.maca.sum.four"};
 
 template <bool Four>
@@ -763,6 +855,12 @@ int main(int argc, char **argv) {
     Stream stream;
     Context ctx(Device(Device::Type::kMetax, ordinal));
     ctx.stream = stream.value;
+    if (argc > 2 && (std::string(argv[2]) == "--dense-tail" ||
+                     std::string(argv[2]) == "--dense-tail-reference")) {
+      for (auto cols : {1024u, 4096u})
+        test_dense_tail(ctx, cols, std::string(argv[2]) == "--dense-tail");
+      return 0;
+    }
     const bool check_workspace = argc < 3 || std::string(argv[2]) != "--baseline";
     cases<std::uint16_t>(ctx, check_workspace);
     cases<float>(ctx, check_workspace);

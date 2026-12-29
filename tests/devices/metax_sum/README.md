@@ -107,3 +107,25 @@ The test checks the output bits against a dense reduction, a final partial
 tile, workspace guards and overlap, stream and storage rebinding, invalid
 geometries and both axis spellings. The dense four-way challenger and its
 selection rules are independent of the extension.
+
+## Dense BF16 column tree qualification
+
+The experimental build option `INFINIOPS_METAX_DENSE_COLUMN_TREE` defaults
+to OFF. It permits the existing dense Sum dispatcher to select ColumnPlan
+on the pinned library and device for contiguous BF16 matrices with 576
+through 1025 rows, 1024 or 4096 columns and reduction axis zero. No
+explicit variant ID is required. Other bindings keep their previous path.
+The kernel consumes four columns per wave and rounds once after the
+512-slot FP32 reduction. It has no workspace and launches on the caller
+stream. This option is independent of packed-column registration.
+
+Build the same consumer against the reference and experimental SDKs. Run
+`--dense-tail-reference` on the frozen SDK, then `--packed-columns`
+and `--dense-tail` on the experimental SDK. Both dense runs compare all
+900 admitted shapes to a finite host tree using exact BF16 bits, offsets,
+guards, signed zero, a cancellation probe and a tie. They alternate axis
+spellings, output rank and stream. The experimental run also checks zero
+workspace and uses an independent producer gate for three heights per
+width. The packed regression covers exceptional values against the original
+staged reduction. Reject on any difference, gate timeout or runtime error.
+The independent device and bridge tests must precede any training trial.

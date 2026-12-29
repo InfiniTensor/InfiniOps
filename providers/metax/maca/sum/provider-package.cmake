@@ -30,3 +30,9 @@ if(INFINIOPS_ENABLE_TUNING)
   set_property(TARGET infiniops_package_metax_maca_sum APPEND PROPERTY
     INFINIOPS_TUNING_IDS metax.maca.sum.four)
 endif()
+
+option(INFINIOPS_METAX_DENSE_COLUMN_TREE
+  "Use the pinned FP32 tree for dense BF16 columns with a partial row tile" OFF)
+if(INFINIOPS_METAX_DENSE_COLUMN_TREE)
+  target_compile_definitions(infiniops_package_metax_maca_sum PRIVATE INFINIOPS_METAX_DENSE_COLUMN_TREE=1)
+endif()
