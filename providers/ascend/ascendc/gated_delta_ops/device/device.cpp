@@ -375,21 +375,31 @@ __aicore__ inline void finish(GM_ADDR Workspace,GM_ADDR DQ,GM_ADDR DK,GM_ADDR DG
 }
 }
 
+#ifdef GDR_AIV_ONLY
+#define GDR_TASK_TYPE KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);
+#else
+#define GDR_TASK_TYPE
+#endif
+
 #define DEFINE_DELTA(Suffix,Type) \
 extern "C" __global__ __aicore__ void infini_gdr_forward_##Suffix(GM_ADDR q,GM_ADDR k,GM_ADDR v,GM_ADDR g,GM_ADDR beta,GM_ADDR out, \
  int B,int T,int H,int K,int V,float scale) { \
+  GDR_TASK_TYPE \
   Delta<Type> kernel;kernel.Init({B,T,H,K,V,1},scale,q,k,v,g,beta,out,nullptr,nullptr,nullptr,false);kernel.run<false>(); \
 } \
 extern "C" __global__ __aicore__ void infini_gdr_checkpoint_##Suffix(GM_ADDR q,GM_ADDR k,GM_ADDR v,GM_ADDR g,GM_ADDR beta,GM_ADDR workspace, \
  int B,int T,int H,int K,int V,int W,float scale) { \
+  GDR_TASK_TYPE \
   Delta<Type> kernel;kernel.Init({B,T,H,K,V,W},scale,q,k,v,g,beta,nullptr,nullptr,nullptr,workspace,false);kernel.run_checkpoint(); \
 } \
 extern "C" __global__ __aicore__ void infini_gdr_backward_##Suffix(GM_ADDR q,GM_ADDR k,GM_ADDR v,GM_ADDR g,GM_ADDR beta,GM_ADDR dy,GM_ADDR dv,GM_ADDR workspace, \
  int B,int T,int H,int K,int V,int W,float scale) { \
+  GDR_TASK_TYPE \
   Delta<Type> kernel;kernel.Init({B,T,H,K,V,W},scale,q,k,v,g,beta,nullptr,dy,dv,workspace,true);kernel.run<true>(); \
 } \
 extern "C" __global__ __aicore__ void infini_gdr_finish_##Suffix(GM_ADDR workspace,GM_ADDR dq,GM_ADDR dk,GM_ADDR dg,GM_ADDR dbeta, \
  int B,int T,int H,int K,int V,int W) { \
+  GDR_TASK_TYPE \
   finish<Type>(workspace,dq,dk,dg,dbeta,{B,T,H,K,V,W}); \
 }
 

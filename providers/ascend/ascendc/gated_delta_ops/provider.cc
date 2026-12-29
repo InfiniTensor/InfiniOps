@@ -2,6 +2,7 @@
 #include <infini/ops/contracts/gated_delta_rule_backward.h>
 #include <acl/acl_rt.h>
 #include "device/history_capacity.h"
+#include "launch.h"
 #include "../../../common/gated_delta_workspace.h"
 #include "aclrtlaunch_infini_gdr_checkpoint_bf16.h"
 #include "aclrtlaunch_infini_gdr_checkpoint_f32.h"
@@ -107,12 +108,16 @@ public:
     int64_t cores=0;
     check(aclrtGetDeviceInfo(static_cast<uint32_t>(ctx.device.index()),ACL_DEV_ATTR_AICORE_CORE_NUM,&cores),"Gated delta core query");
     if(cores<1||cores>UINT32_MAX)throw std::runtime_error("Invalid Gated delta core count");
+#ifdef INFINIOPS_GDR_EXPECTED_CORES
+    const auto limit=infini_gdr::launch_limit(static_cast<uint32_t>(cores),
+        INFINIOPS_GDR_EXPECTED_CORES,INFINIOPS_GDR_VECTOR_BLOCKS);
+#else
+    const auto limit=infini_gdr::launch_limit(static_cast<uint32_t>(cores));
+#endif
+    if(!limit)throw std::runtime_error("Static Gated delta launch profile does not match the active device");
     const auto& s=shape_;
-    const uint64_t tasks=uint64_t(s.batch)*s.heads*((s.value/infini_gdr::kValueTile+1)/2);
-    // With a single trailing half block, serialize BF16 writers on this core
-    // to preserve exact bytes of adjacent output rows.
-    const uint32_t blocks=(s.value/infini_gdr::kValueTile)%2?1:static_cast<uint32_t>(std::min<uint64_t>(cores,tasks));
-    const uint32_t finish_blocks=static_cast<uint32_t>(std::min<uint64_t>(cores,(uint64_t(s.batch)*s.tokens*s.heads+7)/8));
+    const auto [blocks,finish_blocks]=infini_gdr::launch_blocks(
+        limit,uint64_t(s.batch)*s.heads,s.value/infini_gdr::kValueTile,s.tokens);
     const float scale=1/std::sqrt(float(s.key));
     const bool bf16=a.q.dtype()==DataType::kBFloat16;
     auto stream=static_cast<aclrtStream>(ctx.stream);
