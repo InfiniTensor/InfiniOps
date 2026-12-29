@@ -168,6 +168,44 @@ def test_hygon_sparse_provider():
     torch.cuda.synchronize()
 
 
+@pytest.mark.skipif(
+    not os.getenv("INFINI_HCU_SPARSE_LIBRARY"), reason="requires HCU sparse provider"
+)
+def test_growing_index_workspace():
+    """A growing prefix should not require a new segment every few steps."""
+    fn = ct.CDLL(os.environ["INFINI_HCU_SPARSE_LIBRARY"]).infiniops_hcu_index_logits
+    rows, heads, limit, page = 256, 32, 65536, 64
+    with torch.cuda.stream(torch.cuda.Stream()):
+        q = torch.ones((rows, heads, 128), dtype=torch.bfloat16, device="cuda")
+        w = torch.ones((rows, heads), dtype=q.dtype, device="cuda")
+        keys = torch.full((limit, 68), 0x11, dtype=torch.uint8, device="cuda")
+        keys[:, 64:] = 127  # Each packed element decodes to 0.5 at unit scale.
+        pages = torch.arange(limit // page, dtype=torch.int, device="cuda")
+        req = torch.zeros(rows, dtype=torch.int, device="cuda")
+        lengths = torch.empty_like(req)
+        out = torch.empty(rows * limit, dtype=torch.float32, device="cuda")
+        before = torch.cuda.memory_stats()["num_device_alloc"]
+        widths = range(8192, limit + 1, 1024)
+        for width in widths:
+            call(
+                fn,
+                (rows, heads, width, 1, pages.numel(), page, limit),
+                q,
+                w,
+                keys,
+                pages,
+                req,
+                lengths.fill_(width - 1),
+                out,
+            )
+            assert out[rows * width - 2].item() == heads * 128 * 0.5
+            assert out[rows * width - 1].item() == -torch.inf
+        allocations = torch.cuda.memory_stats()["num_device_alloc"] - before
+        # Allow small pools and allocator rounding, but not linear growth.
+        assert allocations < len(widths) // 4, allocations
+
+
 if __name__ == "__main__":
     test_hygon_sparse_provider()
+    test_growing_index_workspace()
     print("PASS")

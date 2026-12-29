@@ -1,8 +1,15 @@
 #include <ATen/ATen.h>
+#if __has_include(<ATen/hip/MemPool.h>)
+#include <ATen/hip/MemPool.h>
+#endif
+#include <c10/hip/HIPCachingAllocator.h>
 #include <c10/hip/HIPGuard.h>
 #include <c10/hip/HIPStream.h>
 #include <infini/ops/hygon_sparse.h>
 #include <torch/csrc/utils/pybind.h>
+
+#include <algorithm>
+#include <memory>
 
 #include "kernels.h"
 
@@ -21,10 +28,15 @@ using T = at::Tensor;
 #if __has_include(<ATen/hip/MemPool.h>)
 using Guard = c10::cuda::CUDAStreamGuard;
 using c10::cuda::getStreamFromExternal;
+using MemPool = at::cuda::MemPool;
+namespace caching = c10::cuda::CUDACachingAllocator;
 #else
 using Guard = c10::hip::HIPStreamGuard;
 using c10::hip::getStreamFromExternal;
+using MemPool = c10::hip::MemPool;
+namespace caching = c10::hip::HIPCachingAllocator;
 #endif
+
 struct Context {
   hipStream_t stream;
   Guard guard;
@@ -35,6 +47,60 @@ struct Context {
         options(at::TensorOptions().device(at::kCUDA, d)) {}
   T wrap(const void* ptr, at::IntArrayRef shape, at::ScalarType type) const {
     return at::from_blob(const_cast<void*>(ptr), shape, options.dtype(type));
+  }
+};
+
+// LightOp returns a new FP32 matrix; it cannot write into caller storage.
+// Keep its temporaries off the shared allocator free list. The pool is local
+// to the eager worker, and only the current stream may allocate from it.
+struct IndexWorkspace {
+  MemPool pool;
+  hipStream_t stream;
+  int64_t reserved = 0;
+
+  explicit IndexWorkspace(hipStream_t s) : stream(s) {}
+
+  static IndexWorkspace& current(const Context& c) {
+    thread_local std::unique_ptr<IndexWorkspace> workspace;
+    if (!workspace || workspace->stream != c.stream ||
+        workspace->pool.device() != c.options.device().index()) {
+      workspace = std::make_unique<IndexWorkspace>(c.stream);
+    }
+    return *workspace;
+  }
+
+  // Seed a reusable segment before the gather and score calls. Round storage,
+  // not the logical lengths or the vendor kernel's computation dimensions.
+  void reserve(const Context& c, int rows, int width, int groups) {
+    auto bucket = [](int64_t count) {
+      int64_t n = 1;
+      while (n < count) n *= 2;
+      return n;
+    };
+    const auto bytes = 4 * bucket(int64_t(rows) * width) +
+                       68 * bucket(int64_t(groups) * width);
+    if (bytes <= reserved || bytes < (2 << 20)) return;
+    const auto capacity = std::max(bytes, 2 * reserved);
+    // The tensor must die before the real allocations so its block can split.
+    (void)at::empty({capacity}, c.options.dtype(at::kByte));
+    reserved = capacity;
+  }
+};
+
+struct IndexPoolScope {
+  c10::DeviceIndex device;
+  c10::MempoolId_t id;
+  IndexPoolScope(const IndexPoolScope&) = delete;
+  IndexPoolScope& operator=(const IndexPoolScope&) = delete;
+
+  explicit IndexPoolScope(IndexWorkspace& w)
+      : device(w.pool.device()), id(w.pool.id()) {
+    caching::beginAllocateToPool(
+        device, id, [s = w.stream](hipStream_t stream) { return stream == s; });
+  }
+  ~IndexPoolScope() {
+    caching::endAllocateToPool(device, id);
+    caching::releasePool(device, id);
   }
 };
 
@@ -81,6 +147,9 @@ extern "C" const char* infiniops_hcu_index_logits(
                     cols > 0 && pool > 0,
                 "invalid HCU index dimensions");
     Context c(device, stream);
+    auto& workspace = IndexWorkspace::current(c);
+    IndexPoolScope scope(workspace);
+    workspace.reserve(c, rows, width, groups);
     auto ints = c.options.dtype(at::kInt);
     auto starts = at::empty({rows}, ints), ends = at::empty({rows}, ints);
     auto maxima = at::zeros({groups}, ints);
