@@ -18,13 +18,19 @@ option(INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD
   "Register explicit-only BF16 single-sequence D72 forward with saved FP32 LSE" OFF)
 option(INFINIOPS_METAX_MCFLASH_D72_PAIRED
   "Enable native paired BF16 D72 training at length 4096 and register the explicit saved forward" OFF)
+option(INFINIOPS_METAX_MCFLASH_ORDERED_DQ
+  "Recompute packed BF16 dQ in fixed key order at widths 64 and 128" OFF)
 set(_mcflash_saved_headers)
+if(INFINIOPS_METAX_MCFLASH_ORDERED_DQ)
+  list(APPEND _mcflash_saved_headers ordered_dq.cuh provider-package.cmake)
+endif()
 if(INFINIOPS_METAX_MCFLASH_D72_PAIRED)
   list(APPEND _mcflash_saved_headers d72_backward.cuh)
 endif()
 if(INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD OR INFINIOPS_METAX_MCFLASH_D72_PAIRED)
   list(APPEND _mcflash_saved_headers d72_lse.cuh provider-package.cmake)
 endif()
+list(REMOVE_DUPLICATES _mcflash_saved_headers)
 infiniops_add_provider_package(NAME metax_maca_mcflash_attention ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS attention/flash_attn_varlen_func attention/flash_attn_varlen_backward attention/attention_with_kv_cache
   SOURCES attention.cc PRIVATE_HEADERS ../stream_context.h ${_mcflash_saved_headers}
@@ -39,4 +45,8 @@ if(INFINIOPS_METAX_MCFLASH_D72_PAIRED)
   target_compile_definitions(infiniops_package_metax_maca_mcflash_attention
     PRIVATE INFINIOPS_METAX_MCFLASH_D72_PAIRED=1)
   target_compile_options(infiniops_package_metax_maca_mcflash_attention PRIVATE -ffp-contract=off)
+endif()
+if(INFINIOPS_METAX_MCFLASH_ORDERED_DQ)
+  target_compile_definitions(infiniops_package_metax_maca_mcflash_attention
+    PRIVATE INFINIOPS_METAX_MCFLASH_ORDERED_DQ=1)
 endif()
