@@ -1,0 +1,5 @@
+# Exact version pin: required_symbols / ABI in ops/*/*.yaml are tied to
+# this build; bump this pin and the symbol contracts together.
+python_distribution_package: xmlir
+python_distribution_version: "==1.0.0.1"
+library_glob: torch_xmlir/libxpu_flash_attention.so

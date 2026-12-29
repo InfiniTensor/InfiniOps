@@ -622,6 +622,32 @@ def test_dynamic_symbol_inspection_uses_nm_readelf_and_cxxfilt(monkeypatch, tmp_
     }
 
 
+def test_dynamic_symbol_inspection_accepts_weak_readelf_symbols(monkeypatch, tmp_path):
+    module = _load_resolver_module()
+    library_path = tmp_path / "_weak.so"
+
+    def fake_run(command, **kwargs):
+        if command[0] == "nm":
+            output = "0000000000001234 T baidu::xpu::xfa::probe(int)\n"
+        elif command[0] == "readelf":
+            output = (
+                "  12: 0000000000001234 42 FUNC WEAK DEFAULT 12 "
+                "_ZN6baidu3xpu3xfa5probeEi\n"
+            )
+        else:
+            output = "baidu::xpu::xfa::probe(int)\n"
+        return subprocess.CompletedProcess(command, 0, stdout=output, stderr="")
+
+    monkeypatch.setattr(module.subprocess, "run", fake_run)
+    nm_symbols, readelf_symbols = module._inspect_dynamic_symbols(
+        library_path, "nm", "readelf", "c++filt"
+    )
+
+    expected = {"baidu::xpu::xfa::probe(int)"}
+    assert nm_symbols == expected
+    assert readelf_symbols == expected
+
+
 def test_dispatcher_contract_validation_uses_one_isolated_process(
     monkeypatch, tmp_path
 ):

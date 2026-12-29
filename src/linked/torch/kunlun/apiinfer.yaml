@@ -1,0 +1,5 @@
+# Exact version pin: required_symbols / ABI in ops/*/*.yaml are tied to
+# this build; bump this pin and the symbol contracts together.
+python_distribution_package: xflashinfer_ops
+python_distribution_version: "==0.2.758+b94d064a"
+library_glob: xflashinfer_ops/libapiinfer.so

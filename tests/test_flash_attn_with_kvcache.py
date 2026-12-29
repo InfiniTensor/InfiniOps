@@ -258,6 +258,11 @@ def test_flash_attn_with_kvcache_dense(
         pytest.skip(
             "FlashAttention FA2 requires the NVIDIA, Moore, or Cambricon backend"
         )
+    if (
+        device == "cuda"
+        and cuda_family_platform(infini.ops.FlashAttnWithKvcache) == "kunlun"
+    ):
+        pytest.skip("kunlun serves the HND paged decode contract only")
     if device == "cuda" and implementation_index == 0:
         pytest.skip("Native CUDA-family provider supports paged decode only")
     if device == "musa" and implementation_index != 16:
@@ -376,12 +381,10 @@ def test_flash_attn_with_kvcache_paged(device, implementation_index, other_devic
         pytest.skip(
             "FlashAttention FA2 requires the NVIDIA, Moore, or Cambricon backend"
         )
-    if (
+    kunlun = (
         device == "cuda"
         and cuda_family_platform(infini.ops.FlashAttnWithKvcache) == "kunlun"
-        and implementation_index == 0
-    ):
-        pytest.skip("kunlun vendor paged-attention contract under verification (021)")
+    )
 
     batch_size, page_size = 2, 256
     num_heads, num_kv_heads, head_size = 4, 2, 64
@@ -390,15 +393,31 @@ def test_flash_attn_with_kvcache_paged(device, implementation_index, other_devic
         dtype=torch.float16,
         device=device,
     )
-    k_cache = torch.randn(
-        (4, page_size, num_kv_heads, head_size),
-        dtype=torch.float16,
-        device=device,
-    )
-    v_cache = torch.randn_like(k_cache)
+    if kunlun:
+        k_cache = torch.randn(
+            (4, num_kv_heads, page_size, head_size),
+            dtype=torch.float16,
+            device=device,
+        ).permute(0, 2, 1, 3)
+        v_cache = torch.randn(
+            (4, num_kv_heads, page_size, head_size),
+            dtype=torch.float16,
+            device=device,
+        ).permute(0, 2, 1, 3)
+    else:
+        k_cache = torch.randn(
+            (4, page_size, num_kv_heads, head_size),
+            dtype=torch.float16,
+            device=device,
+        )
+        v_cache = torch.randn_like(k_cache)
     cache_seqlens = torch.tensor((130, 300), dtype=torch.int32, device=device)
     block_table = torch.tensor(((0, 1), (2, 3)), dtype=torch.int32, device=device)
-    if device in ("musa", "mlu") or (device == "cuda" and implementation_index == 0):
+    if (
+        device in ("musa", "mlu")
+        or kunlun
+        or (device == "cuda" and implementation_index == 0)
+    ):
         expected, _ = _reference_flash_attn_with_kvcache(
             q,
             k_cache,
@@ -453,12 +472,81 @@ def test_flash_attn_with_kvcache_paged(device, implementation_index, other_devic
     torch.testing.assert_close(actual, expected, rtol=2e-3, atol=2e-3)
 
 
+@pytest.mark.parametrize("context_lens", ((130, 300), (256, 257)))
+def test_flash_attn_with_kvcache_paged_kunlun_bf16(
+    device, implementation_index, context_lens
+):
+    if not (
+        device == "cuda"
+        and cuda_family_platform(infini.ops.FlashAttnWithKvcache) == "kunlun"
+    ):
+        pytest.skip("covers the Kunlun bf16 vendor xft decode fast path")
+
+    batch_size, page_size = 2, 256
+    num_heads, num_kv_heads, head_size = 4, 2, 64
+    q = torch.randn(
+        (batch_size, 1, num_heads, head_size),
+        dtype=torch.bfloat16,
+        device=device,
+    )
+    k_cache = torch.randn(
+        (4, num_kv_heads, page_size, head_size),
+        dtype=torch.bfloat16,
+        device=device,
+    ).permute(0, 2, 1, 3)
+    v_cache = torch.randn(
+        (4, num_kv_heads, page_size, head_size),
+        dtype=torch.bfloat16,
+        device=device,
+    ).permute(0, 2, 1, 3)
+    cache_seqlens = torch.tensor(context_lens, dtype=torch.int32, device=device)
+    block_table = torch.tensor(((0, 1), (2, 3)), dtype=torch.int32, device=device)
+    expected, _ = _reference_flash_attn_with_kvcache(
+        q,
+        k_cache,
+        v_cache,
+        cache_seqlens=cache_seqlens,
+        block_table=block_table,
+        causal=True,
+    )
+    actual = torch.empty_like(q)
+    infini.ops.flash_attn_with_kvcache(
+        q,
+        k_cache,
+        v_cache,
+        None,
+        None,
+        None,
+        None,
+        cache_seqlens,
+        None,
+        None,
+        block_table,
+        None,
+        None,
+        True,
+        (-1, -1),
+        0.0,
+        True,
+        0,
+        False,
+        actual,
+        None,
+        stream=get_stream(q.device),
+        implementation_index=implementation_index,
+    )
+    torch.testing.assert_close(actual, expected, rtol=2e-2, atol=2e-2)
+
+
 def test_flash_attn_with_kvcache_scalar_seqlens_with_cache_batch_idx(
     device, implementation_index
 ):
     if device not in ("cuda", "mlu"):
         pytest.skip("FlashAttention FA2 requires the NVIDIA or Cambricon backend")
-    if device == "cuda" and implementation_index == 0:
+    if device == "cuda" and (
+        implementation_index == 0
+        or cuda_family_platform(infini.ops.FlashAttnWithKvcache) == "kunlun"
+    ):
         pytest.skip("Native CUDA-family provider requires tensor cache lengths")
 
     q = torch.randn((2, 1, 4, 60), dtype=torch.float16, device=device)
@@ -517,7 +605,10 @@ def test_flash_attn_with_kvcache_scalar_seqlens_with_cache_batch_idx(
 def test_flash_attn_with_kvcache_defaults(device, implementation_index):
     if device not in ("cuda", "mlu"):
         pytest.skip("FlashAttention FA2 requires the NVIDIA or Cambricon backend")
-    if device == "cuda" and implementation_index == 0:
+    if device == "cuda" and (
+        implementation_index == 0
+        or cuda_family_platform(infini.ops.FlashAttnWithKvcache) == "kunlun"
+    ):
         pytest.skip("Native CUDA-family provider supports paged decode only")
 
     q = torch.randn((2, 1, 4, 64), dtype=torch.float16, device=device)
@@ -553,7 +644,10 @@ def test_flash_attn_with_kvcache_non_default_stream(device, implementation_index
         stream_attribute = "musa_stream"
     else:
         pytest.skip("stream coverage requires an accelerator backend")
-    if device == "cuda" and implementation_index == 0:
+    if device == "cuda" and (
+        implementation_index == 0
+        or cuda_family_platform(infini.ops.FlashAttnWithKvcache) == "kunlun"
+    ):
         pytest.skip("Native CUDA-family provider supports paged decode only")
 
     q = torch.randn((2, 1, 4, 64), dtype=torch.float16, device=device)

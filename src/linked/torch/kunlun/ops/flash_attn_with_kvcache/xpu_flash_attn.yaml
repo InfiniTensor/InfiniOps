@@ -1,0 +1,5 @@
+library: xpu_flash_attention
+link_libraries:
+  - xpuapi
+required_symbols:
+  - "int baidu::xpu::xfa::paged_attention_xft<bfloat16, bfloat16, bfloat16, float, tfloat32, tfloat32, float, int, false, 0>(baidu::xpu::api::Context*, bfloat16*, bfloat16 const*, bfloat16 const*, bfloat16 const*, bfloat16 const*, bfloat16 const*, long, float, int const*, baidu::xpu::api::VectorParam<int> const&, baidu::xpu::api::VectorParam<int> const&, long, long, float const*, long, long, long, long, bfloat16 const*, bfloat16 const*, float const*, float const*, float const*, bfloat16 const*, bfloat16 const*, bfloat16 const*, bfloat16 const*, float*, long, float const*, long, long, float const*, float*)"

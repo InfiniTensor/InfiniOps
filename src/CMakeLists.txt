@@ -132,45 +132,16 @@ if(WITH_KUNLUN)
         HINTS "${KUNLUN_HOME}" "${KUNLUN_HOME}/lib" "${KUNLUN_HOME}/so"
               "${KUNLUN_XBLAS_ROOT}/so" "${KUNLUN_XBLAS_ROOT}/cmake"
         REQUIRED)
-    # Vendor attention/KV-cache kernel libraries. `libapiinfer.so` (paged
-    # KV-cache scatter) ships in the vLLM-XPU wheel (`vllm_xpu/so/`); the
-    # flash-attention kernels live in `libxpu_flash_attention.so` and the
-    # vendor runtime context in `libxpuapi.so`, both in the torch_xmlir
-    # package. The kunlun attention wrappers include their headers and
-    # reference their symbols unconditionally, so all three are required:
-    # a missing library surfaces as undefined symbols at link time, and
-    # find_library(... REQUIRED) fails here with a targeted message.
-    # `xpu/refactor/context/context.h` (baidu::xpu::api::Context) ships under
-    # the XHPC subtree, one level above `xre/include`. PUBLIC: the
-    # Python-extension `ops` target (generated dispatch/bindings) also
-    # compiles these wrapper headers and inherits includes only through the
-    # `infiniops` link.
+    # Vendor attention/KV-cache libraries are resolved through linked
+    # operator bindings (src/linked/torch/kunlun) with package version and
+    # required-symbol checks. `xpu/refactor/context/newcontext.h`
+    # (baidu::xpu::api::Context) ships in the torch_xmlir package's include
+    # and XHPC subtrees (KUNLUN_HOME/include and KUNLUN_HOME/xhpc/xdnn/include).
     target_include_directories(infiniops PUBLIC "${KUNLUN_HOME}/include"
                                                 "${KUNLUN_HOME}/xhpc/xdnn/include")
-    # vLLM-XPU wheel root (sibling of torch_xmlir) for `libapiinfer.so`.
-    get_filename_component(KUNLUN_SITE_PKGS "${KUNLUN_HOME}" DIRECTORY)
-    find_library(KUNLUN_APIINFER_LIB NAMES apiinfer
-        HINTS "${KUNLUN_HOME}" "${KUNLUN_HOME}/so" "${KUNLUN_HOME}/lib"
-              "${KUNLUN_HOME}/xre/so" "${KUNLUN_SITE_PKGS}/vllm_xpu/so"
-        REQUIRED)
-    find_library(KUNLUN_FLASHATTN_LIB NAMES xpu_flash_attention
-        HINTS "${KUNLUN_HOME}" "${KUNLUN_HOME}/lib" "${KUNLUN_HOME}/so"
-        REQUIRED)
-    find_library(KUNLUN_XPUAPI_LIB NAMES xpuapi
-        HINTS "${KUNLUN_HOME}" "${KUNLUN_HOME}/lib" "${KUNLUN_HOME}/so"
-        REQUIRED)
     target_link_libraries(infiniops PUBLIC
         "${KUNLUN_RUNTIME_LIB}"
         "${KUNLUN_BLAS_LIB}")
-    if(KUNLUN_APIINFER_LIB)
-        target_link_libraries(infiniops PUBLIC "${KUNLUN_APIINFER_LIB}")
-    endif()
-    if(KUNLUN_FLASHATTN_LIB)
-        target_link_libraries(infiniops PUBLIC "${KUNLUN_FLASHATTN_LIB}")
-    endif()
-    if(KUNLUN_XPUAPI_LIB)
-        target_link_libraries(infiniops PUBLIC "${KUNLUN_XPUAPI_LIB}")
-    endif()
 
     # Device code: `native/kunlun/kernels.cu` is compiled with the XTDK
     # clang++ (`--xpu-arch=xpu3`, driver mode via the `.xpu` extension) into

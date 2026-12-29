@@ -519,7 +519,7 @@ def _parse_readelf_symbols(output):
             len(fields) == 8
             and fields[0].endswith(":")
             and fields[3] == "FUNC"
-            and fields[4] == "GLOBAL"
+            and fields[4] in {"GLOBAL", "WEAK"}
             and fields[5] == "DEFAULT"
             and fields[6] != "UND"
         ):

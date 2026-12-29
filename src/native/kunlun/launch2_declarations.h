@@ -76,8 +76,8 @@ void LaunchGatherKv(int tag, void* out, const void* cache, const void* kvlod,
 void LaunchGqaBroadcast(void* out, const void* in, int tokens, int kv_heads,
                         int q_heads, int dim, void* stream);
 void LaunchGatherPage(void* out, const void* cache, const void* block_table,
-                      int bt_stride, int page_size, int kv_heads, int dim,
-                      int clen, int num_blocks, int tag, void* stream);
+                      int max_blocks_per_seq, int page_size, int kv_heads,
+                      int dim, int clen, int num_blocks, int tag, void* stream);
 void LaunchQK(void* scores, const void* q, const void* k, float scale, int clen,
               int heads, int dim, int tag, void* stream);
 void LaunchPv(void* out, const void* scores, const void* v, int clen, int heads,
