@@ -276,6 +276,51 @@ bool dense_last(const Tensor &x, std::size_t axis) {
   return pinned_sum_tree(x);
 }
 
+// Explicit conformance candidate. The default dense_last domain is unchanged.
+bool last128_layout(const Tensor &x, std::size_t axis) {
+  if (!x.ndim() || axis != x.ndim() - 1 || x.dtype() != DataType::kFloat32 ||
+      !x.IsContiguous() || x.stride(axis) != 1 || x.size(axis) != 128)
+    return false;
+  const auto rows = x.numel() / 128;
+  return rows >= 256 && rows <= 32768;
+}
+
+Support supports_last128(const Context &ctx, const Contract::Args &args,
+                         const Contract::Attrs &attrs) {
+  if (!attrs.dim || attrs.dim->size() != 1 ||
+      !last128_layout(args.input, axis_index(args.input, attrs)))
+    return Support::No("expected a dense FP32 last-axis Sum of width 128");
+  auto common = supports(ctx, args, attrs);
+  if (!common) return common;
+  int wave = 0;
+  if (!metax::owns_stream(ctx) || !pinned_sum_tree(args.input) ||
+      mcDeviceGetAttribute(&wave, mcDeviceAttributeWarpSize, ctx.device.index()) != mcSuccess || wave != 64)
+    return Support::No("last128 Sum requires an owned stream and qualified reduction tree");
+  return Support::Yes();
+}
+
+// The original LastPlan and dense_last dispatch stay unchanged. Each lane
+// adds +0 to its two inputs, combines columns 64 apart, then folds 32..1.
+class Last128Plan final : public sdk::Implementation<Contract> {
+  const metax::ContextIdentity owner_ = metax::current_context();
+
+ public:
+  Support binding_support(const Context &ctx) const override {
+    if (!owner_.context || !(metax::current_context() == owner_) || !metax::owns_stream(ctx))
+      return Support::No("last128 Sum requires an explicit stream in the preparing context");
+    return Support::Yes();
+  }
+  void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) override {
+    if (!binding_support(ctx) || args.input.device() != ctx.device)
+      throw std::invalid_argument("last128 Sum rebound to a foreign stream or device");
+    const auto rows = static_cast<unsigned>(args.out.numel());
+    const auto *x = static_cast<const float *>(args.input.data());
+    auto *y = static_cast<float *>(const_cast<void *>(args.out.data()));
+    sum_last<128><<<rows, 64, 0, static_cast<mcStream_t>(ctx.stream)>>>(x, y);
+    metax_training::Backend::check_launch();
+  }
+};
+
 class LastPlan final : public sdk::Implementation<Contract> {
   const metax::ContextIdentity owner_ = metax::current_context();
 
@@ -617,6 +662,10 @@ void metax_maca_sum::publish(sdk::Registry &registry) {
       if (!args.input.IsContiguous() || dense_three(args.input, axis) || dense_pair(args.input, axis))
         return std::make_unique<MiddlePlan>(args.input, axis);
       return std::make_unique<SumPlan>(ctx, args, attrs);
+    }, device});
+  registry.add_binding_limited_variant<Contract>({"metax.maca.sum.last128", Contract::hash, supports_last128,
+    [](const Context &, const Contract::Args &, const Contract::Attrs &) {
+      return std::make_unique<Last128Plan>();
     }, device});
   sdk::Provider<Contract> packed{
       "metax.maca.sum.packed_columns", Contract::hash, supports_packed_columns,

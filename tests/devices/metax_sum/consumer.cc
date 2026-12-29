@@ -919,6 +919,121 @@ void test_four_boundary(Context ctx) {
   std::cout << "PASS four-way Sum rebind, overlap, rounding, guards and fallbacks\n";
 }
 
+// Compare the explicitly selected wave tree with the unchanged mcDNN default.
+// Exercise two offsets, streams and keepdim forms, plus untouched storage guards.
+void test_last128(Context ctx, std::size_t tokens, std::size_t heads, bool keep) {
+  using Sum = contracts::Sum;
+  using Word = std::uint32_t;
+  constexpr auto dtype = DataType::kFloat32;
+  constexpr Word guard = 0x42aa1234u;
+  const auto rows = tokens * heads;
+  const Policy wave{"metax.maca.sum.last128"};
+  const Sum::Attrs attrs{std::vector<std::int64_t>{keep ? -1 : 3}, keep};
+  const auto &reg = sdk::global_registry();
+  Stream alternate;
+  std::vector<Word> host(rows * 128 + 2, guard), after(host.size());
+  std::vector<Word> poison(rows + 2, guard), baseline(poison), actual(poison);
+  auto in = allocate(host.size() * sizeof(Word)), out = allocate(poison.size() * sizeof(Word));
+  auto x = [&](unsigned offset) {
+    return Tensor(static_cast<Word *>(in.get()) + offset, {1, tokens, heads, 128}, dtype, ctx.device);
+  };
+  const Tensor y(static_cast<Word *>(out.get()) + 1,
+                 keep ? Tensor::Shape{1, tokens, heads, 1} : Tensor::Shape{1, tokens, heads}, dtype, ctx.device);
+  auto ref = reg.prepare_fixed<Sum>(ctx, {x(0), y}, attrs);
+  auto candidate = reg.prepare<Sum>(ctx, {x(0), y}, attrs, wave);
+  if (ref.provider_id() != std::string("metax.mcdnn.sum:") + Sum::hash ||
+      reg.prepare<Sum>(ctx, {x(0), y}, attrs).provider_id() != ref.provider_id() ||
+      reg.prepare_for<Sum>(ctx, {x(0), y}, attrs, sdk::Use::Cached).provider_id() != ref.provider_id() ||
+      candidate.provider_id() != wave.provider_id || candidate.workspace_size_in_bytes() ||
+      candidate.capture_safe())
+    throw std::runtime_error("last128 default, policy or workspace");
+  const auto bytes = ref.workspace_size_in_bytes();
+  auto scratch = allocate(bytes);
+  for (unsigned offset : {0u, 1u}) {
+    if (offset) ctx.stream = alternate.value;
+    std::fill(host.begin(), host.end(), guard);
+    for (std::size_t i = 0; i < rows; ++i) {
+      auto *p = host.data() + offset + 128 * i;
+      for (unsigned j = 0; j < 128; ++j) {
+        const Word v = static_cast<Word>(i * 211 + j * 139 + offset) * 2654435761u;
+        p[j] = (v & 0x807fffffu) | ((100u + v % 50u) << 23);
+      }
+      switch (i % 8) {
+      case 0: std::fill_n(p, 128, 0x80000000u); break;
+      case 1: p[0] = 0x7fc00123u; p[64] = 0xff800011u; break;
+      case 2: p[0] = 0x7f800000u; p[1] = 0xff800000u; break;
+      case 3:
+        std::fill_n(p, 128, 0u);
+        p[0] = 0x67800000u; p[64] = 0xe7800000u; p[1] = 0x3f800000u;
+        break;
+      case 4:
+        std::fill_n(p, 128, 0u);
+        p[0] = 0x3f800000u; p[64] = 0x33800000u; p[127] = 0x33800000u;
+        break;
+      case 5: // Nonnegative magnitudes, as in normalization statistics.
+        for (unsigned j = 0; j < 128; ++j) p[j] &= 0x7fffffffu;
+        break;
+      case 6:
+        std::fill_n(p, 128, 0u);
+        p[0] = 1; p[1] = 0x007fffffu;
+        break;
+      }
+    }
+    check(mcMemcpy(in.get(), host.data(), host.size() * sizeof(Word), mcMemcpyHostToDevice));
+    auto run = [&](auto &plan, std::vector<Word> &dst, void *space, std::size_t size) {
+      check(mcMemcpy(out.get(), poison.data(), poison.size() * sizeof(Word), mcMemcpyHostToDevice));
+      ctx.workspace = space;
+      ctx.workspace_size_in_bytes = size;
+      plan.run(ctx, {x(offset), y});
+      check(mcStreamSynchronize(static_cast<mcStream_t>(ctx.stream)));
+      check(mcMemcpy(dst.data(), out.get(), dst.size() * sizeof(Word), mcMemcpyDeviceToHost));
+      check(mcMemcpy(after.data(), in.get(), host.size() * sizeof(Word), mcMemcpyDeviceToHost));
+      if (host != after || dst.front() != guard || dst.back() != guard)
+        throw std::runtime_error("last128 input or output guard");
+    };
+    run(ref, baseline, scratch.get(), bytes);
+    run(candidate, actual, nullptr, 0);
+    if (baseline != actual) throw std::runtime_error("last128 mcDNN bit mismatch");
+  }
+}
+
+void test_last128_boundaries(Context ctx) {
+  using Sum = contracts::Sum;
+  const Policy wave{"metax.maca.sum.last128"};
+  const auto &reg = sdk::global_registry();
+  auto in = allocate(32769u * 129 * sizeof(float)), out = allocate(32769u * sizeof(float));
+  auto accepted = [&](std::size_t rows, std::size_t width, DataType type, bool flip = false) {
+    Tensor x(in.get(), flip ? Tensor::Shape{width, rows} : Tensor::Shape{rows, width}, type, ctx.device);
+    Tensor y(out.get(), {rows}, type, ctx.device);
+    return bool(reg.can_prepare<Sum>(ctx, {x, y}, {std::vector<std::int64_t>{flip ? 0 : -1}, false}, wave));
+  };
+  const auto fp = DataType::kFloat32;
+  if (accepted(255, 128, fp) || accepted(32769, 128, fp) || accepted(512, 127, fp) ||
+      accepted(512, 129, fp) || accepted(512, 128, DataType::kBFloat16) ||
+      accepted(512, 128, fp, true) || !accepted(256, 128, fp) || !accepted(32768, 128, fp))
+    throw std::runtime_error("last128 geometry, axis or dtype admission");
+  // A head-major view can have unit last stride. The strided default
+  // accumulates sequentially and must never use the dense tree.
+  const Tensor head(in.get(), {1, 288, 8, 128}, fp, ctx.device, {294912, 128, 36864, 1});
+  const Tensor y(out.get(), {1, 288, 8}, fp, ctx.device);
+  const Sum::Attrs last{std::vector<std::int64_t>{-1}, false};
+  if (reg.can_prepare<Sum>(ctx, {head, y}, last, wave) ||
+      !reg.can_prepare<Sum>(ctx, {head, y}, last))
+    throw std::runtime_error("last128 changed strided default");
+  const Tensor dense(in.get(), {1, 288, 8, 128}, fp, ctx.device);
+  auto candidate = reg.prepare<Sum>(ctx, {dense, y}, last, wave);
+  auto reject_rebind = [&](const Tensor &output) {
+    try { candidate.run(ctx, {dense, output}); }
+    catch (const std::invalid_argument &) { return; }
+    throw std::runtime_error("last128 invalid rebind accepted");
+  };
+  for (auto offset : {0u, 288u * 8 * 128 - 1})
+    reject_rebind(Tensor(static_cast<float *>(in.get()) + offset, {1, 288, 8}, fp, ctx.device));
+  ctx.stream = nullptr;
+  reject_rebind(y);
+  if (accepted(512, 128, fp)) throw std::runtime_error("last128 accepted a null stream");
+}
+
 template <class T> void cases(Context ctx, bool check_workspace) {
   for (auto t : {316, 330, 360, 362, 324, 327})
     run_pairs<T>(ctx, t, true, check_workspace);
@@ -941,6 +1056,16 @@ int main(int argc, char **argv) {
     Stream stream;
     Context ctx(Device(Device::Type::kMetax, ordinal));
     ctx.stream = stream.value;
+    if (argc == 3 && std::string(argv[2]) == "--last128") {
+      test_last128_boundaries(ctx);
+      test_last128(ctx, 256, 1, false);
+      test_last128(ctx, 1024, 32, true);
+      for (auto tokens : {288, 331, 564})
+        for (auto heads : {8, 32})
+          for (bool keep : {true, false}) test_last128(ctx, tokens, heads, keep);
+      std::cout << "PASS last128 FP32 mcDNN bits, guards, streams and boundaries\n";
+      return 0;
+    }
     if (argc > 2 && (std::string(argv[2]) == "--dense-tail" ||
                      std::string(argv[2]) == "--dense-tail-reference")) {
       for (auto cols : {1024u, 4096u})

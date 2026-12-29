@@ -136,3 +136,21 @@ same collapsed descriptors. Each rebinds the prepared plan on another
 stream with shifted input and output. Both row boundaries, neighboring
 widths, competing NaN payloads, infinities and output guards are checked
 by storage bits. Out-of-range cases must retain the control workspace.
+
+## Explicit FP32 width 128
+
+Run `metax_sum 0 --last128` inside the single-device test controller.
+Only `Policy{"metax.maca.sum.last128"}` selects this candidate. The
+default, fixed and cached controls keep the same mcDNN provider.
+Use C500 wave64, runtime 3050 and mcDNN 1101. The candidate requires
+a non-null stream in the preparing context, a contiguous FP32 input
+with 256 through 32768 rows, and a single final axis of length 128.
+It reuses the dense FP32 wave reduction with zero workspace, starting
+each partial at positive zero, combining columns 64 apart, then merging
+at distances 32, 16, 8, 4, 2 and 1.
+
+The consumer compares all output words against mcDNN, including signed
+zeros, subnormals, NaNs and cancellation. It rebinds two offsets and
+streams and checks guards, endpoint sizes, invalid streams, overlap
+and a head-major view with a unit last stride. That view is intentionally
+left to the ordinary sequential strided implementation.
