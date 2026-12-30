@@ -63,6 +63,8 @@ class Operator<Copy, Device::Type::kCambricon> : public Copy {
     return workspace_size_;
   }
 
+  bool capture_safe() const override { return true; }
+
  private:
   std::size_t workspace_size_{0};
 

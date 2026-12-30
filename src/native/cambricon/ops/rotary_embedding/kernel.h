@@ -84,6 +84,8 @@ class Operator<RotaryEmbedding, Device::Type::kCambricon>
         "CambriconRotaryEmbedding::operator()");
   }
 
+  bool capture_safe() const override { return true; }
+
  private:
   int core_per_cluster_{0};
   int cluster_count_{0};

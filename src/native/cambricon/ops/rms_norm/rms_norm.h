@@ -62,6 +62,8 @@ class Operator<RmsNorm, Device::Type::kCambricon> : public RmsNorm {
     return ndim_ * (sizeof(size_t) + 2 * sizeof(ptrdiff_t));
   }
 
+  bool capture_safe() const override { return true; }
+
   void* default_workspace_{nullptr};
   int core_per_cluster = 0;
   int cluster_count = 0;

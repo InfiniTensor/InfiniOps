@@ -51,6 +51,8 @@ class Operator<FusedAddRmsNorm, Device::Type::kCambricon>
 
   std::size_t workspace_size_in_bytes() const override { return 0; }
 
+  bool capture_safe() const override { return true; }
+
  private:
   int core_per_cluster_{0};
   int cluster_count_{0};

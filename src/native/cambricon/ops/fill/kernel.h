@@ -69,6 +69,10 @@ class Operator<Fill, Device::Type::kCambricon> : public Fill {
            ndim_ * (sizeof(std::size_t) + sizeof(ptrdiff_t));
   }
 
+  bool capture_safe() const override {
+    return out_type_ != DataType::kInt64 && out_type_ != DataType::kUInt64;
+  }
+
  private:
   void Initialize(const Tensor input, const Tensor out) {
     assert(input.shape() == out.shape() &&

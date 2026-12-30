@@ -2123,13 +2123,21 @@ def _get_all_ops(
             if op_name in ops:
                 continue
 
+            # Some headers in `src/base` are shared implementation helpers,
+            # not public operator contracts.
+            if not re.search(
+                rf"\bclass\s+{re.escape(_op_class_name(op_name))}\b",
+                file_path.read_text(),
+            ):
+                continue
+
             implementations = list(
                 impl_headers_by_operator.get(_op_relative_type(op_name), ())
             )
 
-            if not implementations:
-                continue
-
+            # Keep the public C++ contract available even when this build has
+            # no provider for it. Downstreams can compile CanMake-based
+            # fallbacks instead of requiring every backend to ship every op.
             ops[op_name] = implementations
 
     return ops

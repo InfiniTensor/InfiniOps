@@ -150,6 +150,8 @@ class Operator<Softmax, Device::Type::kCambricon> : public Softmax {
     return workspace_size_;
   }
 
+  bool capture_safe() const override { return true; }
+
  private:
   static Tensor::Size Product(const Tensor::Shape& shape, std::size_t begin,
                               std::size_t end) {

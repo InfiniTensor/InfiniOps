@@ -59,6 +59,8 @@ class Operator<SiluAndMul, Device::Type::kCambricon> : public SiluAndMul {
     return ndim_ * (2 * sizeof(size_t) + 2 * sizeof(ptrdiff_t));
   }
 
+  bool capture_safe() const override { return true; }
+
  private:
   void* default_workspace_{nullptr};
   int core_per_cluster_{0};

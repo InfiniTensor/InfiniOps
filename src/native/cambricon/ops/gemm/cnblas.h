@@ -108,6 +108,8 @@ class Operator<Gemm, Device::Type::kCambricon> : public Gemm {
     return size;
   }
 
+  bool capture_safe() const override { return true; }
+
  private:
   void SetupTensorDescriptor(cnnlTensorDescriptor_t desc,
                              const Tensor::Strides& strides, DataType dtype,

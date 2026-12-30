@@ -61,6 +61,8 @@ class Operator<Add, Device::Type::kCambricon> : public Add {
     return ndim_ * (3 * sizeof(size_t) + 3 * sizeof(ptrdiff_t));
   }
 
+  bool capture_safe() const override { return true; }
+
   void* default_workspace_{nullptr};
   int core_per_cluster = 0;
   int cluster_count = 0;

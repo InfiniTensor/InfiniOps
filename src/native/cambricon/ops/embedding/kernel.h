@@ -159,6 +159,8 @@ class Operator<Embedding, Device::Type::kCambricon> : public Embedding {
            "`cnnlEmbeddingForward_v2` failed.");
   }
 
+  bool capture_safe() const override { return true; }
+
  private:
   std::size_t input_ndim_{0};
 
