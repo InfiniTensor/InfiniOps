@@ -21,21 +21,9 @@ namespace infini::ops {
 
 template <typename Backend>
 class CudaDiv : public Div {
-public:
+ public:
   CudaDiv(const Tensor input, const Tensor other, Tensor out)
-      : Div{input, other, out},
-        ndim_{out.ndim()},
-        output_size_{out.numel()},
-        is_out_contiguous_{out.IsContiguous()},
-        is_input_contiguous_{input.shape() == out.shape() && input.IsContiguous()},
-        is_other_contiguous_{other.shape() == out.shape() && other.IsContiguous()},
-        input_broadcast_strides_{BroadcastStrides(input, out)},
-        other_broadcast_strides_{BroadcastStrides(other, out)} {
-    assert(!out.HasBroadcastDim() &&
-           "the output of `Div` should NOT have broadcasted dim!");
-    assert(input_type_ == other_type_ && other_type_ == out_type_ &&
-           "operator `Div` requires all input and output Tensors to have the "
-           "same dtype");
+      : Div{input, other, out} {
     const size_t shape_size = ndim_ * sizeof(*d_input_shape_);
     const size_t strides_size = ndim_ * sizeof(*d_input_strides_);
     const size_t metadata_size = 3 * (shape_size + strides_size);
@@ -46,11 +34,11 @@ public:
 
     size_t offset = 0;
     d_input_shape_ = reinterpret_cast<Tensor::Size*>(d_metadata_ + offset);
-    std::memcpy(metadata.data() + offset, out_shape_.data(), shape_size);
+    std::memcpy(metadata.data() + offset, input_shape_.data(), shape_size);
     offset += shape_size;
 
     d_other_shape_ = reinterpret_cast<Tensor::Size*>(d_metadata_ + offset);
-    std::memcpy(metadata.data() + offset, out_shape_.data(), shape_size);
+    std::memcpy(metadata.data() + offset, other_shape_.data(), shape_size);
     offset += shape_size;
 
     d_out_shape_ = reinterpret_cast<Tensor::Size*>(d_metadata_ + offset);
@@ -58,11 +46,11 @@ public:
     offset += shape_size;
 
     d_input_strides_ = reinterpret_cast<Tensor::Stride*>(d_metadata_ + offset);
-    std::memcpy(metadata.data() + offset, input_broadcast_strides_.data(), strides_size);
+    std::memcpy(metadata.data() + offset, input_strides_.data(), strides_size);
     offset += strides_size;
 
     d_other_strides_ = reinterpret_cast<Tensor::Stride*>(d_metadata_ + offset);
-    std::memcpy(metadata.data() + offset, other_broadcast_strides_.data(), strides_size);
+    std::memcpy(metadata.data() + offset, other_strides_.data(), strides_size);
     offset += strides_size;
 
     d_out_strides_ = reinterpret_cast<Tensor::Stride*>(d_metadata_ + offset);
@@ -135,32 +123,8 @@ public:
   }
 
  private:
-  static Tensor::Strides BroadcastStrides(const Tensor& tensor,
-                                          const Tensor& out) {
-    assert(tensor.ndim() <= out.ndim() &&
-           "operator `Div` input rank must not exceed output rank");
-    Tensor::Strides strides(out.ndim(), 0);
-    const auto offset = out.ndim() - tensor.ndim();
-
-    for (Tensor::Size i = 0; i < tensor.ndim(); ++i) {
-      assert((tensor.size(i) == 1 || tensor.size(i) == out.size(i + offset)) &&
-             "operator `Div` input shape is not broadcast-compatible with "
-             "output shape");
-      strides[i + offset] = tensor.size(i) == 1 ? 0 : tensor.stride(i);
-    }
-
-    return strides;
-  }
-
-  const Tensor::Size ndim_;
-  const Tensor::Size output_size_;
   const int block_size_ =
       RuntimeUtils<Backend::kDeviceType>::GetOptimalBlockSize();
-  const bool is_out_contiguous_;
-  const bool is_input_contiguous_;
-  const bool is_other_contiguous_;
-  Tensor::Strides input_broadcast_strides_;
-  Tensor::Strides other_broadcast_strides_;
   CudaDeviceBuffer<Backend> metadata_;
 
   Tensor::Size* d_input_shape_{nullptr};
