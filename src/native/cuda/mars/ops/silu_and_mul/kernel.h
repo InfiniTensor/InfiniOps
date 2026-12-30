@@ -14,6 +14,10 @@ class Operator<SiluAndMul, Device::Type::kMars>
     : public CudaSiluAndMul<Runtime<Device::Type::kMars>> {
  public:
   using CudaSiluAndMul<Runtime<Device::Type::kMars>>::CudaSiluAndMul;
+
+  bool capture_safe() const override {
+    return is_input_contiguous_ && is_out_contiguous_;
+  }
 };
 
 }  // namespace infini::ops

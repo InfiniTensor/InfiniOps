@@ -4,17 +4,17 @@
 namespace infini::ops {
 namespace {
 // Keep the rounded residual in registers for both the sum and the output.
-__global__ void MarsResidual4096(__hpcc_bfloat16* input,
-                                 __hpcc_bfloat16* residual,
-                                 const __hpcc_bfloat16* weight, float eps) {
-  constexpr int Threads = 512;
+template <int Threads>
+__global__ void MarsResidual(__hpcc_bfloat16* input, __hpcc_bfloat16* residual,
+                             const __hpcc_bfloat16* weight, float eps) {
   using B = __hpcc_bfloat16;
-  constexpr int count = 4096 / Threads;
+  constexpr int count = 8;
+  constexpr int width = Threads * count;
   constexpr int warps = Threads / 32;
   __shared__ float partial[warps];
   int t = threadIdx.x;
-  input += size_t(blockIdx.x) * 4096;
-  residual += size_t(blockIdx.x) * 4096;
+  input += size_t(blockIdx.x) * width;
+  residual += size_t(blockIdx.x) * width;
   using I = int __attribute__((ext_vector_type(count / 2)));
   alignas(16) B a[count], b[count], w[count];
   input += t * count;
@@ -38,7 +38,7 @@ __global__ void MarsResidual4096(__hpcc_bfloat16* input,
   float sum = 0;
 #pragma unroll
   for (int j = 0; j < warps; ++j) sum += partial[j];
-  float scale = rsqrtf(sum * (1.f / 4096) + eps);
+  float scale = rsqrtf(sum * (1.f / width) + eps);
 #pragma unroll
   for (int i = 0; i < count; ++i)
     a[i] = __float2bfloat16(__bfloat162float(b[i]) * scale *

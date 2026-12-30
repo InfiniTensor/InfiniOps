@@ -5,7 +5,7 @@ import infini.ops
 import pytest
 import torch
 
-from tests.utils import get_stream, cuda_family_platform
+from tests.utils import cuda_family_platform, get_stream
 
 if not hasattr(infini.ops, "FlashAttnWithKvcache"):
     pytest.skip(
@@ -359,6 +359,53 @@ def test_flash_attn_with_kvcache_dense(
     )
     torch.testing.assert_close(actual_k_cache, expected_k_cache, rtol=0, atol=0)
     torch.testing.assert_close(actual_v_cache, expected_v_cache, rtol=0, atol=0)
+
+
+def test_mars_split_kv_mha(device, implementation_index, monkeypatch):
+    if (
+        device != "cuda"
+        or implementation_index != 0
+        or cuda_family_platform(infini.ops.FlashAttnWithKvcache) != "mars"
+    ):
+        pytest.skip("requires the native Mars provider")
+    # Enabling grouped decode must not select the single-KV-head kernel for MHA.
+    monkeypatch.setenv("INFINIOPS_MARS_SPLIT_KV", "1")
+    monkeypatch.setenv("INFINIOPS_MARS_GROUPED_DECODE", "1")
+    q = torch.randn((4, 1, 8, 128), dtype=torch.bfloat16, device=device)
+    k = torch.randn((64, 256, 8, 128), dtype=q.dtype, device=device)
+    v = torch.randn_like(k)
+    table = torch.randperm(64, dtype=torch.int32, device=device).view(4, 16)
+    lengths = torch.tensor([1, 255, 257, 4096], dtype=torch.int32, device=device)
+    expected, _ = _reference_flash_attn_with_kvcache(
+        q, k, v, cache_seqlens=lengths, block_table=table, causal=True
+    )
+    actual = torch.empty_like(q)
+    infini.ops.flash_attn_with_kvcache(
+        q,
+        k,
+        v,
+        None,
+        None,
+        None,
+        None,
+        lengths,
+        None,
+        None,
+        table,
+        None,
+        None,
+        True,
+        (-1, -1),
+        0.0,
+        True,
+        0,
+        False,
+        actual,
+        None,
+        stream=get_stream(q.device),
+        implementation_index=implementation_index,
+    )
+    torch.testing.assert_close(actual, expected, rtol=0.01, atol=0.002)
 
 
 @pytest.mark.smoke
