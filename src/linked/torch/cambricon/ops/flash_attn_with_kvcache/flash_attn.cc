@@ -117,6 +117,12 @@ std::vector<at::Tensor> RunDevicePagedAttention(
         {query_length, num_heads, head_size});
     auto batch_length = lengths.select(0, batch) + append_length;
     auto cu_seqlens_k = at::cat({zero, batch_length.view({1})}, 0).contiguous();
+    std::optional<at::Tensor> batch_alibi_slopes;
+    if (alibi_slopes.has_value()) {
+      batch_alibi_slopes = alibi_slopes->dim() == 2
+                               ? alibi_slopes->select(0, batch)
+                               : *alibi_slopes;
+    }
 
     std::optional<const at::Tensor> no_leftpad_k;
     std::optional<at::Tensor> no_block_table;
@@ -125,7 +131,7 @@ std::vector<at::Tensor> RunDevicePagedAttention(
     std::optional<at::Generator> generator;
     const auto result = ::mha_varlen_fwd(
         packed_q, packed_k, packed_v, packed_out, cu_seqlens_q, cu_seqlens_k,
-        seqused_k, no_leftpad_k, no_block_table, alibi_slopes,
+        seqused_k, no_leftpad_k, no_block_table, batch_alibi_slopes,
         static_cast<int>(query_length),
         static_cast<int>(table_width * page_size), 0.0f, softmax_scale, false,
         causal, window_size_left, window_size_right, 0.0f, false, generator);
