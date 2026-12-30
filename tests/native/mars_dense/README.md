@@ -7,6 +7,7 @@ paths from the build environment. Run with one free device and Mars PyTorch.
 python3 build_probe.py "$BUILD/ops"
 python3 check_dense.py "$BUILD/ops/dense_probe.so"
 python3 check_blocked.py "$BUILD/ops/blocked_probe.so"
+python3 check_cache.py "$BUILD/ops/cache_probe.so"
 ```
 
 The probe captures bias, NeoX rotation and paged cache update, dynamic INT8
@@ -31,3 +32,10 @@ The normalized split projection also emits a tiled SwiGLU result for
 four and 16 rows. Check this result against a reference that rounds both
 projection halves to BF16 before SiLU. Check tiled down inputs with both
 weight layouts.
+
+The compact cache probe uses exclusive 256-token pages in random order.
+It checks chunked prefill and replays decode across 64-token tile and page
+boundaries with interleaved QKV strides. It compares attention with an FP32
+reference and checks all live K/V bits after restoring row-major storage.
+The last incomplete tile stays row-major and participates in the final
+softmax reduction. Closed tiles keep a full fourth stripe for exceptions.

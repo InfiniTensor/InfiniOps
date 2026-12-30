@@ -43,6 +43,7 @@
   "fused_bias_rope_cache": {"implementations": [0]},
   "blocked_bf16_linear": {"implementations": [0]},
   "compact_bf16_weight": {"implementations": [0]},
+  "compact_bf16_cache": {"implementations": [0]},
   "gelu": {"public_api_only": true},
   "gemm": {"implementations": "all"},
   "i8_gemm": {"implementations": "all"},

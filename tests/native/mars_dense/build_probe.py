@@ -20,6 +20,7 @@ args = shlex.split(command)
 for filename, name in (
     ("probe.cu", "dense_probe"),
     ("blocked_probe.cu", "blocked_probe"),
+    ("cache_probe.cu", "cache_probe"),
 ):
     subprocess.run(
         [*args[: args.index("-MD")], "-c", source / filename, "-o", f"{name}.o"],
