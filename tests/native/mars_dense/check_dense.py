@@ -1,5 +1,6 @@
 import ctypes as c
 import sys
+from itertools import product
 
 import torch
 
@@ -13,15 +14,17 @@ def rand(*shape):
     return torch.randn(*shape, device="cuda", dtype=torch.bfloat16)
 
 
-for n in (1, 4, 16, 73):
+for n, hnd in product((1, 4, 16, 73), (0, 1)):
     q, k, v = [rand(n, 8, 128) for _ in range(3)]
     b = rand(3, 8, 128)
     pos = torch.randperm(256, device="cuda")[:n]
     cs = rand(256, 128)
-    sl = torch.randperm(256, device="cuda")[:n]
+    sl = torch.randperm(512, device="cuda")[:n]
     if n > 1:
         sl[1] = -1
-    kc, vc = [rand(256, 8, 128) for _ in range(2)]
+    kc, vc = [rand(2, 256, 8, 128) for _ in range(2)]
+    if hnd:
+        kc, vc = [z.transpose(1, 2).contiguous().transpose(1, 2) for z in (kc, vc)]
     x = rand(n, 8192)
     a = torch.empty_like(x, dtype=torch.int8)
     s = torch.empty((n, 1), device="cuda")
@@ -33,7 +36,7 @@ for n in (1, 4, 16, 73):
     )
 
     def call():
-        assert run(n, args, stream) == 0
+        assert run(n, args, stream, hnd) == 0
 
     call()
     g = torch.cuda.CUDAGraph()
@@ -57,8 +60,8 @@ for n in (1, 4, 16, 73):
         ref = rot(q + b[0])
         kr, vr = kc.clone(), vc.clone()
         mask = sl >= 0
-        kr[sl[mask]] = rot(k + b[1])[mask]
-        vr[sl[mask]] = (v + b[2])[mask]
+        kr[sl[mask] // 256, sl[mask] % 256] = rot(k + b[1])[mask]
+        vr[sl[mask] // 256, sl[mask] % 256] = (v + b[2])[mask]
         scale = x.float().abs().amax(1, keepdim=True).clamp_min(1.0e-12) / 127
         qa = (
             (
@@ -84,4 +87,4 @@ for n in (1, 4, 16, 73):
         yf = (qa.float() @ w.float().t()) * scale * t.t() + b.view(-1).float()
         err = float((y.float() - yf).norm() / yf.norm())
         assert err < 0.003, err
-        print("PASS", n, repeat, "rel_error", err)
+        print("hnd", hnd, "PASS", n, repeat, "rel_error", err)

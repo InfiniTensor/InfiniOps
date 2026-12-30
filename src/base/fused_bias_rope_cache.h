@@ -33,7 +33,12 @@ class FusedBiasRopeCache : public Operator<FusedBiasRopeCache> {
               t.ndim() == 1 && t.size(0) == q.size(0) && t.IsContiguous());
     require(kc.ndim() == 4 && kc.numel() > 0 && kc.size(2) == q.size(1) &&
             kc.size(3) == 128 && kc.shape() == vc.shape() &&
-            kc.IsContiguous() && vc.IsContiguous());
+            kc.strides() == vc.strides());
+    // Logical [page, token, head, dim] can be head-major within a page.
+    require(kc.IsContiguous() ||
+            (kc.size(1) == 256 && kc.stride(3) == 1 &&
+             kc.stride(2) == 256 * 128 && kc.stride(1) == 128 &&
+             kc.stride(0) == static_cast<int64_t>(kc.size(2)) * 256 * 128));
   }
   virtual void operator()(Tensor q, const Tensor k, const Tensor v,
                           const Tensor bias, const Tensor positions,

@@ -2,7 +2,7 @@
 #include "native/cuda/mars/ops/i8_gemm/kernel.cu"
 #include "native/cuda/mars/ops/per_channel_quant_i8/kernel.cu"
 using namespace infini::ops;
-extern "C" int check(size_t n, void** p, void* stream) try {
+extern "C" int check(size_t n, void** p, void* stream, int hnd) try {
   constexpr auto dev = Device::Type::kMars;
   Device gpu(dev, 0);
   auto bf = DataType::kBFloat16;
@@ -11,7 +11,10 @@ extern "C" int check(size_t n, void** p, void* stream) try {
       v(p[2], {n, 8, 128}, bf, gpu);
   T bias(p[3], {3072}, bf, gpu), pos(p[4], {n}, DataType::kInt64, gpu),
       cs(p[5], {256, 128}, bf, gpu), sl(p[6], {n}, DataType::kInt64, gpu);
-  T kc(p[7], {2, 128, 8, 128}, bf, gpu), vc(p[8], kc.shape(), bf, gpu);
+  T::Strides strides = hnd ? T::Strides{262144, 128, 32768, 1}
+                           : T::Strides{262144, 1024, 128, 1};
+  T kc(p[7], {2, 256, 8, 128}, bf, gpu, strides),
+      vc(p[8], kc.shape(), bf, gpu, strides);
   Operator<FusedBiasRopeCache, dev> fused(q, k, v, bias, pos, cs, sl, kc, vc);
   fused.set_stream(stream);
   fused(q, k, v, bias, pos, cs, sl, kc, vc);
