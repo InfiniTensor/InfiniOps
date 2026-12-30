@@ -38,6 +38,11 @@ class BlockedBf16Linear : public Operator<BlockedBf16Linear> {
             norm->ndim() == 1 && norm->size(0) == k);
     bytes_ =
         m > 16 ? 2 * k * n : (residual || input.size(1) != k ? 2 * m * k : 0);
+    if (weight.size(4) == 7 && (m == 4 || m == 16) && k == 8192) {
+      // Tiled inputs and FP32 partial sums share one stream reservation.
+      const auto splits = m == 4 ? 4 : 2;
+      bytes_ = 2 * m * k + (n == 7424 ? splits * m * n * sizeof(float) : 0);
+    }
   }
   virtual void operator()(const Tensor input, const Tensor weight,
                           const std::optional<Tensor> residual,

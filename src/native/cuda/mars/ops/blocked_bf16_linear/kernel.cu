@@ -68,9 +68,12 @@ __global__ void swiglu(const B* input, B* output) {
 
 // One wave consumes 32 reduction channels for 16 output columns.
 // Rotate the first tile for power-of-two K to spread simultaneous reads.
-template <int Waves, bool Packed, bool Rotate, bool Compact = false>
+template <int Waves, bool Packed, bool Rotate, bool Compact = false,
+          int Rows = 0, int Splits = 1>
 __global__ void projection(int m, int n, int k, const B* __restrict__ x,
-                           const Vec* __restrict__ w, B* __restrict__ y) {
+                           const Vec* __restrict__ w, B* __restrict__ y,
+                           Acc* partial = nullptr) {
+  if constexpr (Rows) m = Rows;
   int t = threadIdx.x, l = t & 15, r = (t >> 4) & 3, wave = t >> 6,
       j = blockIdx.x * 16, lane = t % 64;
   const auto* a = reinterpret_cast<const Vec*>(x);
@@ -78,28 +81,75 @@ __global__ void projection(int m, int n, int k, const B* __restrict__ x,
   Acc acc = {};
   auto consume = [&](int i) {
     int tile = Rotate ? ((i + blockIdx.x * 3) & (limit - 1)) : i;
-    const int row = l < m ? l : 0;
+    const int row = Rows ? (l & (Rows - 1)) : l < m ? l : 0;
     Vec v = a[Packed ? (tile * 4 + r) * m + row : row * (k / 8) + tile * 4 + r];
     const int index = tile * n * 4 + j * 4 + lane;
     Vec z = Compact ? compact_bf16::decode(w, n * k / 8, index) : w[index];
     acc = __builtin_htc_mma_16x16x16bf16(z.xy, v.xy, acc);
     acc = __builtin_htc_mma_16x16x16bf16(z.zw, v.zw, acc);
   };
-  const int steps = limit / Waves;
+  const int steps = limit / (Waves * Splits);
+  const int first = blockIdx.y * steps * Waves + wave;
 #pragma unroll 4
-  for (int it = 0; it < steps; it++) consume(it * Waves + wave);
-  if (steps * Waves + wave < limit) consume(steps * Waves + wave);
+  for (int it = 0; it < steps; it++) consume(it * Waves + first);
+  const int last = steps * Waves * Splits + blockIdx.y * Waves + wave;
+  if (last < limit) consume(last);
   __shared__ Acc sums[Waves][64];
   sums[wave][lane] = acc;
   __syncthreads();
   if (!wave && l < m) {
 #pragma unroll
     for (int i = 1; i < Waves; i++) acc += sums[i][lane];
+    const int pos = l * n + j + 4 * r;
+    if constexpr (Splits == 1) {
 #pragma unroll
-    for (int i = 0; i < 4; i++)
-      y[l * n + j + 4 * r + i] = __float2bfloat16(acc[i]);
+      for (int i = 0; i < 4; i++) y[pos + i] = __float2bfloat16(acc[i]);
+    } else {
+      partial[(blockIdx.y * m * n + pos) / 4] = acc;
+    }
   }
 }
+
+template <int Splits>
+__global__ void merge(const Acc* partial, int stride, B* y) {
+  int i = blockIdx.x * 128 + threadIdx.x;
+  if (i >= stride) return;
+  Acc a = partial[i];
+#pragma unroll
+  for (int s = 1; s < Splits; s++) a += partial[i + s * stride];
+#pragma unroll
+  for (int d = 0; d < 4; d++) y[i * 4 + d] = __float2bfloat16(a[d]);
+}
+
+template <int Rows>
+__global__ void transpose_input(const Vec* x, Vec* a) {
+  int t = blockIdx.x * 256 + threadIdx.x;
+  a[(t % 1024) * Rows + t / 1024] = x[t];
+}
+
+// At K=8192 the first layer can use the same tiled input layout without
+// adding a residual. A split gate projection rounds only after reduction.
+template <int Rows>
+void run_tiled(int n, const B* x, B* a, const Vec* w, B* y, bool normalized,
+               hcStream_t s) {
+  if (!normalized)
+    transpose_input<Rows><<<Rows * 4, 256, 0, s>>>(
+        reinterpret_cast<const Vec*>(x), reinterpret_cast<Vec*>(a));
+  if (n == 3072) {
+    projection<12, true, false, true, Rows>
+        <<<n / 16, 768, 0, s>>>(Rows, n, 8192, a, w, y);
+  } else {
+    constexpr int parts = Rows == 4 ? 4 : 2;
+    constexpr int waves = Rows == 4 ? 8 : 16;
+    auto* sums = reinterpret_cast<Acc*>(a + Rows * 8192);
+    projection<waves, true, false, true, Rows, parts>
+        <<<dim3(n / 16, parts), waves * 64, 0, s>>>(Rows, n, 8192, a, w, y,
+                                                    sums);
+    merge<parts>
+        <<<(Rows * n / 4 + 127) / 128, 128, 0, s>>>(sums, Rows * n / 4, y);
+  }
+}
+
 template <bool Compact>
 __global__ void unpack(int n, int k, const Vec* src, Vec* dst) {
   int idx = blockIdx.x * blockDim.x + threadIdx.x;
@@ -149,6 +199,15 @@ void Operator<BlockedBf16Linear, Device::Type::kMars>::operator()(
             HPCC_R_16BF, n, n * m, 1, HCBLAS_COMPUTE_32F,
             HCBLAS_GEMM_DEFAULT) != HCBLAS_STATUS_SUCCESS)
       throw std::runtime_error("Mars BF16 prefill GEMM failed");
+  } else if (compact && (m == 4 || m == 16) && k == 8192) {
+    auto* a = static_cast<B*>(workspace->data());
+    if (residual)
+      res<<<m, 1024, 0, s>>>(x, static_cast<B*>(Tensor(*residual).data()),
+                             static_cast<const B*>(norm->data()), a, eps);
+    if (m == 4)
+      run_tiled<4>(n, x, a, w, y, residual.has_value(), s);
+    else
+      run_tiled<16>(n, x, a, w, y, residual.has_value(), s);
   } else if (residual) {
     auto* a = static_cast<B*>(workspace->data());
     res<<<m, 1024, 0, s>>>(x, static_cast<B*>(Tensor(*residual).data()),
