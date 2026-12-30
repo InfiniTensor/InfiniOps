@@ -1,7 +1,7 @@
 # SUBMISSION · 交付清单与评审说明（赛道 1 · 九齿开发 · 赛题 1-1 子题 3）
 
 > 参赛者 GitHub ID：yanggg1133 ｜ 分支：`2026-autumn-yanggg1133-1-1-3`
-> 上游基线：`InfiniOps` master `b4ad71b` ｜ PR：**#1121**（`[2026秋季][1-1] yanggg1133 · 子题3 Qwen3.8-27B`）
+> 上游基线：`InfiniOps` master `b4ad71b` ｜ PR：**#1129**（`[2026秋季][赛题1-1]-3 yanggg1133`）
 
 ## 1. 交付件清单
 

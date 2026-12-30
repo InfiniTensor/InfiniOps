@@ -79,3 +79,23 @@ python3 docs/competition/bench_matrix.py --selftest          # 解析器自检
 python3 docs/competition/bench_matrix.py points.csv --model M --device nvidia --tp 1 --dry-run   # 只打印命令
 python3 docs/competition/bench_matrix.py points.csv --model M --device nvidia --tp 1 --out bench_nvidia.csv
 ```
+
+## 7. 如何让 slot-9（九齿）实现真正生效（构建/派发口径）
+
+> 依据上游 `docs/build.md` 与 `src/operator.h` 实读：`ops.json` 的 `implementations`
+> 是**集合不是优先级**，automatic 派发按 slot 升序取第一个 `supports()` 为真的实现。
+> 因此 slot-0（native）存在时，**默认不会走到 slot-9**。要让本 PR 的九齿 kernel
+> 参与评测，二选一（均 **NOTE(verify-on-gpu)**）：
+
+1. **ops.json 只保留 slot-9**（推荐，确定性最高）：
+   `INFINI_OPS_OPS=/path/to/ops.json`，其中
+   `{"silu": {"implementations": [9]}, "silu_and_mul": {"implementations": [9]}}`
+   （子题2：`layer_norm` / `gelu` / `fused_add_layer_norm` 同理；子题2 的
+   `fused_add_layer_norm` 已补进 `scripts/configs/infiniops_ops_nvidia_infinilm.json`）。
+2. **开启自动调优**（InfiniLM README 推荐路径）：
+   `export INFINI_OPS_ENABLE_AUTO_TUNING=1`，`TuningManager` 会对全部活跃实现做
+   warmup+repeat 计时并按签名缓存最快者；`INFINI_OPS_TUNING_PATH` 可复用缓存。
+
+- 默认 `scripts/configs/infiniops_ops_nvidia_infinilm.json` 中 `silu` / `silu_and_mul` /
+  `layer_norm` / `gelu` 为 `"implementations": "all"`（slot-9 会被编译进来，但默认不选中）。
+- 上述两条路径的性能差异 **待实测**；不得在未实测前声称 slot-9 一定更快。
