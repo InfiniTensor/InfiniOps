@@ -2,6 +2,7 @@
 #include <hcblas/hcblas.h>
 
 #include "kernel.h"
+#include "native/cuda/mars/ops/compact_bf16_weight/decode.cuh"
 #include "native/cuda/mars/ops/flash_attn_workspace.h"
 
 namespace infini::ops {
@@ -10,8 +11,8 @@ using B = __hpcc_bfloat16;
 using Vec = int __attribute__((ext_vector_type(4)));
 using Acc = float __attribute__((ext_vector_type(4)));
 
-__global__ void res(const B* input, B* residual, const B* weight,
-                    B* output, float eps) {
+__global__ void res(const B* input, B* residual, const B* weight, B* output,
+                    float eps) {
   constexpr int count = 8, width = 8192, warps = 32;
   __shared__ float partial[warps];
   int t = threadIdx.x;
@@ -67,7 +68,7 @@ __global__ void swiglu(const B* input, B* output) {
 
 // One wave consumes 32 reduction channels for 16 output columns.
 // Rotate the first tile for power-of-two K to spread simultaneous reads.
-template <int Waves, bool Packed, bool Rotate>
+template <int Waves, bool Packed, bool Rotate, bool Compact = false>
 __global__ void projection(int m, int n, int k, const B* __restrict__ x,
                            const Vec* __restrict__ w, B* __restrict__ y) {
   int t = threadIdx.x, l = t & 15, r = (t >> 4) & 3, wave = t >> 6,
@@ -75,15 +76,19 @@ __global__ void projection(int m, int n, int k, const B* __restrict__ x,
   const auto* a = reinterpret_cast<const Vec*>(x);
   const int limit = k / 32;
   Acc acc = {};
-#pragma unroll 4
-  for (int i = wave; i < limit; i += Waves) {
+  auto consume = [&](int i) {
     int tile = Rotate ? ((i + blockIdx.x * 3) & (limit - 1)) : i;
     const int row = l < m ? l : 0;
     Vec v = a[Packed ? (tile * 4 + r) * m + row : row * (k / 8) + tile * 4 + r];
-    Vec z = w[tile * n * 4 + j * 4 + lane];
+    const int index = tile * n * 4 + j * 4 + lane;
+    Vec z = Compact ? compact_bf16::decode(w, n * k / 8, index) : w[index];
     acc = __builtin_htc_mma_16x16x16bf16(z.xy, v.xy, acc);
     acc = __builtin_htc_mma_16x16x16bf16(z.zw, v.zw, acc);
-  }
+  };
+  const int steps = limit / Waves;
+#pragma unroll 4
+  for (int it = 0; it < steps; it++) consume(it * Waves + wave);
+  if (steps * Waves + wave < limit) consume(steps * Waves + wave);
   __shared__ Acc sums[Waves][64];
   sums[wave][lane] = acc;
   __syncthreads();
@@ -95,11 +100,13 @@ __global__ void projection(int m, int n, int k, const B* __restrict__ x,
       y[l * n + j + 4 * r + i] = __float2bfloat16(acc[i]);
   }
 }
+template <bool Compact>
 __global__ void unpack(int n, int k, const Vec* src, Vec* dst) {
   int idx = blockIdx.x * blockDim.x + threadIdx.x;
   int row = idx / 64 % (n / 16) * 16 + idx % 16;
   int col = idx / (n * 4) * 4 + idx / 16 % 4;
-  dst[row * (k / 8) + col] = src[idx];
+  dst[row * (k / 8) + col] =
+      Compact ? compact_bf16::decode(src, n * k / 8, idx) : src[idx];
 }
 struct Handle {
   hcblasHandle_t h{};
@@ -125,10 +132,14 @@ void Operator<BlockedBf16Linear, Device::Type::kMars>::operator()(
   if (workspace_size_in_bytes())
     workspace.emplace(workspace_, workspace_size_in_bytes_,
                       workspace_size_in_bytes(), s);
+  const bool compact = weight.size(4) == 7;
   if (m > 16) {
     // Only the temporary for the current projection lives on the stream.
     auto* raw = static_cast<Vec*>(workspace->data());
-    unpack<<<n * k / 2048, 256, 0, s>>>(n, k, w, raw);
+    if (compact)
+      unpack<true><<<n * k / 2048, 256, 0, s>>>(n, k, w, raw);
+    else
+      unpack<false><<<n * k / 2048, 256, 0, s>>>(n, k, w, raw);
     thread_local blocked_dense::Handle handle;
     const float alpha = 1.f, beta = 0.f;
     if (hcblasSetStream(handle.h, s) != HCBLAS_STATUS_SUCCESS ||
@@ -142,15 +153,25 @@ void Operator<BlockedBf16Linear, Device::Type::kMars>::operator()(
     auto* a = static_cast<B*>(workspace->data());
     res<<<m, 1024, 0, s>>>(x, static_cast<B*>(Tensor(*residual).data()),
                            static_cast<const B*>(norm->data()), a, eps);
-    if (n == 3072)
+    if (compact)
+      projection<16, true, false, true>
+          <<<n / 16, 1024, 0, s>>>(m, n, k, a, w, y);
+    else if (n == 3072)
       projection<8, true, true><<<n / 16, 512, 0, s>>>(m, n, k, a, w, y);
     else
       projection<4, true, true><<<n / 16, 256, 0, s>>>(m, n, k, a, w, y);
   } else if (input.size(1) == 2 * k) {
     auto* a = static_cast<B*>(workspace->data());
     swiglu<<<dim3(4, m), 128, 0, s>>>(x, a);
-    projection<16, true, false><<<n / 16, 1024, 0, s>>>(m, n, k, a, w, y);
-  } else if (k == 3712)
+    if (compact)
+      projection<16, true, false, true>
+          <<<n / 16, 1024, 0, s>>>(m, n, k, a, w, y);
+    else
+      projection<16, true, false><<<n / 16, 1024, 0, s>>>(m, n, k, a, w, y);
+  } else if (compact)
+    projection<16, false, false, true>
+        <<<n / 16, 1024, 0, s>>>(m, n, k, x, w, y);
+  else if (k == 3712)
     projection<16, false, false><<<n / 16, 1024, 0, s>>>(m, n, k, x, w, y);
   else if (k == 1024)
     projection<4, false, true><<<n / 16, 256, 0, s>>>(m, n, k, x, w, y);

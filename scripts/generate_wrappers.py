@@ -110,6 +110,7 @@ _MODEL_PROVIDERS = frozenset(
         "fused_qk_rms_norm_rope_cache",
         "fused_bias_rope_cache",
         "blocked_bf16_linear",
+        "compact_bf16_weight",
         "gather_paged_kv_cache",
         "grouped_int8_scaled_mm",
         "grouped_matmul_swiglu_quant_weight_nz",

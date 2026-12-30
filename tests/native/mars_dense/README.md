@@ -23,3 +23,7 @@ The blocked BF16 probe compares the projections with FP32 references.
 It exercises raw inputs, residual addition followed by RMSNorm, and SwiGLU.
 The test covers the 16 to 17 row transition from the small matrix kernel
 to weight unpacking and hcBLAS. Each replay changes the input and residual.
+
+The compact test uses identical activation sequences with both weight
+layouts. It checks the device bitwise verification result, simulates
+exception table overflow and exercises the padded MLP channels.
