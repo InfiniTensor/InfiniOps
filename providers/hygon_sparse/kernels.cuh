@@ -85,14 +85,21 @@ __global__ void unpack(int n, int pool, const int* ids, const int* owners,
   int p = ids[i];
   if (p < 0 || p >= pool || owners[p] != i) return;
   const uint8_t* row = packed + int64_t(p) * 288;
-  // Group-16 KV uses E4M3 (not the UE8M0 used by the indexer).
-  for (int d = threadIdx.x % 64; d < 512; d += 64) {
-    unsigned v = row[256 + d / 16];
-    float scale = v < 8 ? v / 512.f : __uint_as_float((v + (120u << 3)) << 20);
-    int c = (row[d / 2] >> (4 * (d & 1))) & 15;
+  // Eight adjacent values share one group-16 E4M3 scale. Each wave
+  // reads a 256-byte row and writes one 16-byte vector per lane.
+  int lane = threadIdx.x % 64;
+  unsigned v = row[256 + lane / 2];
+  float scale = v < 8 ? v / 512.f : __uint_as_float((v + (120u << 3)) << 20);
+  uint32_t codes;
+  __builtin_memcpy(&codes, row + lane * 4, sizeof(codes));
+  alignas(16) hip_bfloat16 values[8];
+#pragma unroll
+  for (int d = 0; d < 8; ++d) {
+    int c = (codes >> (4 * d)) & 15;
     int m = c & 7;
     float mag = m < 4 ? m * .5f : m < 6 ? float(m - 2) : float(2 * m - 8);
-    dst[int64_t(i) * 512 + d] = hip_bfloat16((c & 8 ? -mag : mag) * scale);
+    values[d] = hip_bfloat16((c & 8 ? -mag : mag) * scale);
   }
+  __builtin_memcpy(dst + int64_t(i) * 512 + lane * 8, values, sizeof(values));
 }
 }  // namespace
