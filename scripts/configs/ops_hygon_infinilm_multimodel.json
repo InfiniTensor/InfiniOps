@@ -118,6 +118,12 @@
   "moe_align_block_size": {
     "implementations": "all"
   },
+  "moe_append_shared_route": {
+    "public_api_only": true
+  },
+  "moe_decode_dense": {
+    "public_api_only": true
+  },
   "moe_fused_dense": {
     "implementations": "all"
   },
@@ -158,6 +164,9 @@
   },
   "rms_norm": {
     "implementations": "all"
+  },
+  "rms_norm_gate_mul": {
+    "public_api_only": true
   },
   "rotary_embedding": {
     "implementations": "all"
@@ -200,6 +209,9 @@
   },
   "topk_softmax": {
     "implementations": "all"
+  },
+  "topk_softmax_shared_route": {
+    "public_api_only": true
   },
   "trans_matmul_weight_nz": {
     "public_api_only": true
