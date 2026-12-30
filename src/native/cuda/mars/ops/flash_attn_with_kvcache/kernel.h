@@ -44,6 +44,13 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
         block_table->size(1) >= 16 && window_size[0] == -1 &&
         (window_size[1] == -1 || window_size[1] == 0)) {
       splits_ = 16;
+      // X203 MHA decode: keep the number of independent head partitions
+      // high for small batches, but avoid excess partials at larger batches.
+      // Leave grouped attention and multi-query verification unchanged.
+      if (q.size(1) == 1 && k_cache.size(2) == q.size(2) && q.size(0) >= 2 &&
+          block_table->size(1) >= 32) {
+        splits_ = q.size(0) < 8 ? 26 : 13;
+      }
     }
     const char* group = std::getenv("INFINIOPS_MARS_GROUPED_DECODE");
     if (group && group[0] == '1' && !group[1] && splits_ == 16 &&
