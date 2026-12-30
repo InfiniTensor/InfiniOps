@@ -24,11 +24,13 @@ extern "C" int check(int m, int n, int k, int mode, int width, void** p,
   Device gpu(dev, 0);
   auto bf = DataType::kBFloat16;
   size_t M = m, N = n, K = k;
-  infini::ops::Tensor x(p[0], {M, mode == 2 ? 2 * K : K}, bf, gpu),
-      w(p[1], {K / 32, N / 16, 4, 16, size_t(width)}, bf, gpu),
-      y(p[2], {M, N}, bf, gpu);
+  using T = infini::ops::Tensor;
+  T x = mode == 4 ? T(p[0], {464, M, 8}, bf, gpu)
+                  : T(p[0], {M, mode == 2 ? 2 * K : K}, bf, gpu);
+  T w(p[1], {K / 32, N / 16, 4, 16, size_t(width)}, bf, gpu);
+  T y = mode == 3 ? T(p[2], {464, M, 8}, bf, gpu) : T(p[2], {M, N}, bf, gpu);
   std::optional<infini::ops::Tensor> r, a;
-  if (mode == 1) {
+  if (mode == 1 || mode == 3) {
     r.emplace(infini::ops::Tensor(p[3], {M, K}, bf, gpu));
     a.emplace(infini::ops::Tensor(p[4], {K}, bf, gpu));
   }

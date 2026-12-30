@@ -48,9 +48,13 @@ for n, k in ((3072, 8192), (8192, 1024), (7424, 8192), (8192, 3712)):
                 modes.append(1)
             if m <= 16 and k == 3712:
                 modes.append(2)
+            if m in (4, 16) and n == 7424 and weight.shape[-1] == 7:
+                modes.append(3)
+            if m in (4, 16) and k == 3712:
+                modes.append(4)
             for mode in modes:
                 x = rand(m, 2 * k if mode == 2 else k)
-                y = rand(m, n)
+                y = rand(464, m, 8) if mode == 3 else rand(m, n)
                 r = rand(m, k)
                 a = rand(k)
                 args = (c.c_void_p * 6)(
@@ -67,8 +71,8 @@ for n, k in ((3072, 8192), (8192, 1024), (7424, 8192), (8192, 3712)):
                 for trial in range(2):
                     x.normal_()
                     r.normal_()
-                    residual = x + r if mode == 1 else r.clone()
-                    if mode == 1:
+                    residual = x + r if mode in (1, 3) else r.clone()
+                    if mode in (1, 3):
                         ref = residual.float()
                         h = (
                             ref
@@ -79,11 +83,29 @@ for n, k in ((3072, 8192), (8192, 1024), (7424, 8192), (8192, 3712)):
                         g, u = x.float().chunk(2, -1)
                         h = (torch.nn.functional.silu(g) * u).bfloat16()
                     else:
-                        h = x
+                        h = (
+                            x.view(464, m, 8).transpose(0, 1).reshape(m, -1)
+                            if mode == 4
+                            else x
+                        )
                     ref = h.float() @ w.float().t()
+                    if mode == 3:
+                        g, u = ref.bfloat16().float().chunk(2, 1)
+                        ref = (
+                            (torch.nn.functional.silu(g) * u)
+                            .view(m, 464, 8)
+                            .transpose(0, 1)
+                        )
                     y.fill_(float("nan"))
                     graph.replay()
                     assert torch.equal(r, residual)
                     err = float((ref - y.float()).norm() / ref.norm())
-                    assert err < 0.004, (m, n, k, mode, trial, err)
+                    assert err < 0.004, (
+                        m,
+                        n,
+                        k,
+                        mode,
+                        trial,
+                        err,
+                    )
                     print("PASS", weight.shape[-1], m, n, k, mode, trial, round(err, 6))

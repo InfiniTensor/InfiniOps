@@ -27,3 +27,7 @@ to weight unpacking and hcBLAS. Each replay changes the input and residual.
 The compact test uses identical activation sequences with both weight
 layouts. It checks the device bitwise verification result, simulates
 exception table overflow and exercises the padded MLP channels.
+The normalized split projection also emits a tiled SwiGLU result for
+four and 16 rows. Check this result against a reference that rounds both
+projection halves to BF16 before SiLU. Check tiled down inputs with both
+weight layouts.

@@ -7,16 +7,17 @@ namespace infini::ops {
 namespace compact_bf16 {
 namespace {
 __global__ void encode(const Vec* src, Vec* dst, unsigned* status, int count) {
-  int i = blockIdx.x * 2048 + threadIdx.x;
-  auto* lo = reinterpret_cast<Pair*>(dst);
-  auto* hi = reinterpret_cast<unsigned*>(lo + count);
-  auto* meta = reinterpret_cast<unsigned char*>(hi + count);
-  auto* raw = reinterpret_cast<Vec*>(meta + count);
+  int p = blockIdx.x * 512 + threadIdx.x;
+  auto* meta = reinterpret_cast<unsigned*>(dst + 3 * count / 4);
+  auto* raw = reinterpret_cast<Vec*>(meta + count / 4);
   __shared__ unsigned used;
   if (!threadIdx.x) used = 0;
   __syncthreads();
-  for (int v = 0; v < 8; v++, i += 256) {
-    Vec x = src[i];
+  unsigned tag = 0;
+  Vec a[4];
+#pragma unroll
+  for (int r = 0; r < 4; r++) {
+    Vec x = src[p + r * (count / 4)];
     unsigned high = 0, low = 255;
 #pragma unroll
     for (int j = 0; j < 8; j++) {
@@ -28,33 +29,42 @@ __global__ void encode(const Vec* src, Vec* dst, unsigned* status, int count) {
       unsigned id = atomicAdd(&used, 1u);
       if (id >= 128) {
         atomicAdd(status, 1u);
-        meta[i] = 0;
-      } else {
+        id = 0;
+      } else
         raw[blockIdx.x * 128 + id] = x;
-        meta[i] = 128 + id;
-      }
-      lo[i] = Pair{};
-      hi[i] = 0;
+      tag |= (128u + id) << (r * 8);
+      a[r] = Vec{};
     } else {
-      meta[i] = low;
-      unsigned shift = low * 0x00800080;
-      unsigned d = unsigned(x.w) - shift;
-      Pair p;
-      p.x = (unsigned(x.x) - shift) | ((d & 0x000f000f) << 11);
-      p.y = (unsigned(x.y) - shift) | ((d & 0x00f000f0) << 7);
-      lo[i] = p;
-      hi[i] = (unsigned(x.z) - shift) | ((d & 0x07000700) << 3) |
-              ((d & 0x80008000) >> 1);
+      tag |= low << (r * 8);
+#pragma unroll
+      for (int j = 0; j < 4; j++) a[r][j] = unsigned(x[j]) - low * 0x00800080u;
     }
   }
+  meta[p] = tag;
+#pragma unroll
+  for (int j = 0; j < 4; j++) {
+    unsigned d = a[3][j];
+    a[0][j] |= (d & 0x000f000f) << 11;
+    a[1][j] |= (d & 0x00f000f0) << 7;
+    a[2][j] |= ((d & 0x07000700) << 3) | ((d & 0x80008000) >> 1);
+  }
+  int i = payload_index(p);
+  dst[i] = a[0];
+  dst[i + 64] = a[1];
+  dst[i + 128] = a[2];
 }
 __global__ void verify(const Vec* src, const Vec* dst, unsigned* status,
                        int count) {
-  int i = blockIdx.x * 256 + threadIdx.x;
+  int p = blockIdx.x * 256 + threadIdx.x;
   if (status[0]) return;
-  Vec x = src[i], z = decode(dst, count, i);
-  if (x.x != z.x || x.y != z.y || x.z != z.z || x.w != z.w)
-    atomicAdd(status + 1, 1u);
+  Vec a[4];
+  decode(dst, count, p, a);
+#pragma unroll
+  for (int r = 0; r < 4; r++) {
+    Vec x = src[p + r * (count / 4)], z = a[r];
+    if (x.x != z.x || x.y != z.y || x.z != z.z || x.w != z.w)
+      atomicAdd(status + 1, 1u);
+  }
 }
 }  // namespace
 }  // namespace compact_bf16
@@ -73,8 +83,8 @@ class Operator<CompactBf16Weight, Device::Type::kMars> final
     auto* flag = static_cast<unsigned*>(status.data());
     if (hcMemsetAsync(flag, 0, 8, s) != hcSuccess)
       throw std::runtime_error("Cannot reset BF16 pack status");
-    encode<<<count / 2048, 256, 0, s>>>(x, y, flag, count);
-    verify<<<count / 256, 256, 0, s>>>(x, y, flag, count);
+    encode<<<count / 2048, 512, 0, s>>>(x, y, flag, count);
+    verify<<<count / 1024, 256, 0, s>>>(x, y, flag, count);
     if (hcGetLastError() != hcSuccess)
       throw std::runtime_error("Cannot pack BF16 weight");
   }
