@@ -56,6 +56,9 @@
   "flash_attn_with_kvcache": {
     "public_api_only": true
   },
+  "fused_add_layer_norm": {
+    "implementations": "all"
+  },
   "fused_add_rms_norm": {
     "implementations": "all"
   },
