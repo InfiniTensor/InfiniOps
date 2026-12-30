@@ -120,14 +120,17 @@ std::vector<at::Tensor> RunDevicePagedAttention(
     auto cu_seqlens_k =
         at::cat({zero, batch_length.view({1})}, 0).contiguous();
 
+    std::optional<const at::Tensor> no_leftpad_k;
+    std::optional<at::Tensor> no_block_table;
     std::optional<at::Tensor> packed_out;
     std::optional<at::Tensor> seqused_k;
     std::optional<at::Generator> generator;
     const auto result = ::mha_varlen_fwd(
         packed_q, packed_k, packed_v, packed_out, cu_seqlens_q, cu_seqlens_k,
-        seqused_k, alibi_slopes, static_cast<int>(query_length),
-        static_cast<int>(table_width * page_size), 0.0f, softmax_scale, false,
-        causal, window_size_left, window_size_right, false, generator);
+        seqused_k, no_leftpad_k, no_block_table, alibi_slopes,
+        static_cast<int>(query_length), static_cast<int>(table_width * page_size),
+        0.0f, softmax_scale, false, causal, window_size_left,
+        window_size_right, 0.0f, false, generator);
     assert(result.size() > 5 &&
            "Cambricon FlashAttention returned an incomplete result");
     result_outs.push_back(
