@@ -6,6 +6,7 @@ paths from the build environment. Run with one free device and Mars PyTorch.
 ```sh
 python3 build_probe.py "$BUILD/ops"
 python3 check_dense.py "$BUILD/ops/dense_probe.so"
+python3 check_blocked.py "$BUILD/ops/blocked_probe.so"
 ```
 
 The probe captures bias, NeoX rotation and paged cache update, dynamic INT8
@@ -17,3 +18,8 @@ Both token-major and head-major storage use logical shape
 `[pages, 256, heads, 128]`. The reference scatters updates into two pages
 by logical slot and compares both complete caches, including untouched
 elements. The graph is captured separately for each shape and layout.
+
+The blocked BF16 probe compares the projections with FP32 references.
+It exercises raw inputs, residual addition followed by RMSNorm, and SwiGLU.
+The test covers the 16 to 17 row transition from the small matrix kernel
+to weight unpacking and hcBLAS. Each replay changes the input and residual.

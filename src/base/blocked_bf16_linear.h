@@ -1,0 +1,48 @@
+#pragma once
+#include "operator.h"
+#include "tensor.h"
+
+namespace infini::ops {
+// Weight tiles are [K/32, N/16, 4, 16, 8] in BF16. A residual and a
+// norm vector select add + RMSNorm. A double-width input selects SwiGLU.
+class BlockedBf16Linear : public Operator<BlockedBf16Linear> {
+ public:
+  BlockedBf16Linear(const Tensor input, const Tensor weight,
+                    const std::optional<Tensor> residual,
+                    const std::optional<Tensor> norm, const float eps,
+                    Tensor out) {
+    auto check = [](bool ok) {
+      if (!ok) throw std::invalid_argument("Invalid blocked BF16 projection");
+    };
+    auto valid = [&](const Tensor t) {
+      return t.device() == input.device() && t.IsContiguous() &&
+             t.dtype() == DataType::kBFloat16;
+    };
+    check(valid(input) && valid(weight) && valid(out) && input.ndim() == 2 &&
+          out.ndim() == 2 && weight.ndim() == 5);
+    const auto m = input.size(0), k = weight.size(0) * 32,
+               n = weight.size(1) * 16;
+    check(m > 0 && m <= 65536 && out.size(0) == m && out.size(1) == n &&
+          weight.size(2) == 4 && weight.size(3) == 16 && weight.size(4) == 8);
+    check((k == 8192 && (n == 3072 || n == 7424)) ||
+          (n == 8192 && (k == 3712 || k == 1024)));
+    check(input.size(1) == k ||
+          (k == 3712 && input.size(1) == 2 * k && m <= 16));
+    check(bool(residual) == bool(norm));
+    if (residual)
+      check(m <= 16 && k == 8192 && eps > 0.0f && valid(*residual) &&
+            valid(*norm) && residual->shape() == input.shape() &&
+            norm->ndim() == 1 && norm->size(0) == k);
+    bytes_ =
+        m > 16 ? 2 * k * n : (residual || input.size(1) != k ? 2 * m * k : 0);
+  }
+  virtual void operator()(const Tensor input, const Tensor weight,
+                          const std::optional<Tensor> residual,
+                          const std::optional<Tensor> norm, const float eps,
+                          Tensor out) const = 0;
+  std::size_t workspace_size_in_bytes() const override { return bytes_; }
+
+ private:
+  std::size_t bytes_;
+};
+}  // namespace infini::ops
