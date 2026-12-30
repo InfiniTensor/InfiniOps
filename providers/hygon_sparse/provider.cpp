@@ -135,11 +135,13 @@ T flash(const T& q, const T& kv, const T& ids, const T& sink) {
 }
 }  // namespace
 
-extern "C" const char* infiniops_hcu_index_logits(
-    int device, void* stream, int rows, int heads, int width, int groups,
-    int cols, int page_size, int pool, const void* q, const void* weights,
-    const uint8_t* keys, const int* pages, const int* requests,
-    const int* lengths, float* logits) {
+static const char* index_logits(int device, void* stream, int rows, int heads,
+                                int width, int groups, int cols, int page_size,
+                                int pool, const void* q, const void* weights,
+                                const uint8_t* keys, const int* pages,
+                                const int* requests, const int* lengths,
+                                const int* ids, int blocks, int block_size,
+                                float* logits) {
   return invoke([&] {
     TORCH_CHECK(rows > 0 && rows <= 65535 && heads > 0 && groups > 0 &&
                     groups <= 65535 && width > 0 && width % 4 == 0 &&
@@ -161,13 +163,59 @@ extern "C" const char* infiniops_hcu_index_logits(
                  scales.data_ptr<int>());
     auto query = c.wrap(q, {rows, heads, 128}, at::kBFloat16);
     auto w = c.wrap(weights, {rows, heads}, at::kBFloat16).to(at::kFloat);
+    std::optional<std::vector<T>> candidates;
+    std::optional<std::vector<long>> query_lens;
+    if (ids) {
+      TORCH_CHECK(
+          blocks > 0 && block_size > 0 && int64_t(blocks) * block_size <= width,
+          "invalid compact score dimensions");
+      // LightOp's sparse ABI needs host-side lengths for contiguous request
+      // segments. For interleaved groups score the same bounded dense slab
+      // and gather on device instead of synchronizing to split the tile.
+      if (groups == 1 && block_size == 8 && blocks == 2048 && heads == 32) {
+        candidates.emplace(1, c.wrap(ids, {rows, blocks}, at::kInt));
+        query_lens.emplace(1, rows);
+      }
+    }
     auto y = lightop::fp4_mqa::fp8_fp4_mqa_logits(
         {query, std::nullopt}, {data, scales}, w, starts, ends, false, width,
-        std::nullopt, std::nullopt);
+        candidates, query_lens);
+    if (ids) {
+      TORCH_CHECK(y.dim() == 2 && y.stride(1) == 1 && y.size(0) >= rows &&
+                      y.size(1) >= width,
+                  "unexpected LightOp score layout");
+      compact_scores(c.stream, rows, width, cols, page_size, pool, pages,
+                     requests, ends.data_ptr<int>(), starts.data_ptr<int>(),
+                     ids, blocks, block_size, y.data_ptr<float>(), y.stride(0),
+                     logits);
+      return;
+    }
     c.wrap(logits, {rows, width}, at::kFloat).copy_(y);
     mask_holes(c.stream, rows, width, cols, page_size, pool, pages, requests,
                ends.data_ptr<int>(), starts.data_ptr<int>(), logits);
   });
+}
+
+extern "C" const char* infiniops_hcu_index_logits(
+    int device, void* stream, int rows, int heads, int width, int groups,
+    int cols, int page_size, int pool, const void* q, const void* weights,
+    const uint8_t* keys, const int* pages, const int* requests,
+    const int* lengths, float* logits) {
+  return index_logits(device, stream, rows, heads, width, groups, cols,
+                      page_size, pool, q, weights, keys, pages, requests,
+                      lengths, nullptr, 0, 0, logits);
+}
+
+extern "C" const char* infiniops_hcu_candidate_logits(
+    int device, void* stream, int rows, int heads, int width, int groups,
+    int cols, int page_size, int pool, const void* q, const void* weights,
+    const uint8_t* keys, const int* pages, const int* requests,
+    const int* lengths, const int* ids, int blocks, int block_size,
+    float* logits) {
+  if (!ids) return "missing index candidates";
+  return index_logits(device, stream, rows, heads, width, groups, cols,
+                      page_size, pool, q, weights, keys, pages, requests,
+                      lengths, ids, blocks, block_size, logits);
 }
 
 extern "C" const char* infiniops_hcu_sparse_prefill(

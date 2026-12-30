@@ -37,6 +37,23 @@ __global__ void gather(int width, int cols, int size, int pool,
   if (!d) scales[i] = p < 0 ? 0 : keys[int64_t(p) * 17 + 16];
 }
 
+// Gather only the published positions. Avoid a [rows, compact_width]
+// int64 gather map, a second score copy and a separate masking pass.
+__global__ void compact(int width, int cols, int size, int pool,
+                        const int* pages, const int* requests, const int* ends,
+                        const int* starts, const int* ids, int blocks,
+                        int block_size, const float* scores, int64_t stride,
+                        float* out) {
+  int64_t r = blockIdx.y;
+  int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= blocks * block_size) return;
+  int b = ids[r * blocks + i / block_size];
+  int64_t j = int64_t(b) * block_size + i % block_size;
+  bool ok = j >= 0 && j < width && j < ends[r] - starts[r] &&
+            physical(pages, cols, size, pool, requests[r], int(j)) >= 0;
+  out[r * blocks * block_size + i] = ok ? scores[r * stride + j] : -INFINITY;
+}
+
 __global__ void mask(int width, int cols, int size, int pool, const int* pages,
                      const int* requests, const int* ends, const int* starts,
                      float* scores) {

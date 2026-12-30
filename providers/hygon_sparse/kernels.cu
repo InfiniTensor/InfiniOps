@@ -17,6 +17,16 @@ void mask_holes(hipStream_t stream, int rows, int width, int cols, int size,
   mask<<<dim3((width + 255) / 256, rows), 256, 0, stream>>>(
       width, cols, size, pool, pages, requests, ends, starts, scores);
 }
+void compact_scores(hipStream_t stream, int rows, int width, int cols, int size,
+                    int pool, const int* pages, const int* requests,
+                    const int* ends, const int* starts, const int* ids,
+                    int blocks, int block_size, const float* scores,
+                    int64_t stride, float* out) {
+  compact<<<dim3((blocks * block_size + 255) / 256, rows), 256, 0, stream>>>(
+      width, cols, size, pool, pages, requests, ends, starts, ids, blocks,
+      block_size, scores, stride, out);
+}
+
 void gather_unique(hipStream_t stream, int rows, int count, int local, int k,
                    int pool, const int* ids, const uint8_t* packed, int* owners,
                    int* joint, void* bank) {

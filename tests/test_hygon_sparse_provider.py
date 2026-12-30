@@ -21,6 +21,55 @@ def call(fn, shape, *tensors):
         raise RuntimeError(result.decode())
 
 
+@pytest.mark.skipif(
+    not os.getenv("INFINI_HCU_SPARSE_LIBRARY"), reason="requires HCU sparse provider"
+)
+@pytest.mark.parametrize(
+    "groups,rows,width",
+    [(1, 1, 16388), (1, 256, 53248), (3, 35, 32768), (1, 8, 1048576)],
+)
+def test_candidate_scores(groups, rows, width):
+    """The sparse output must be a gather of the dense provider, including holes."""
+    torch.manual_seed(921)
+    lib = ct.CDLL(os.environ["INFINI_HCU_SPARSE_LIBRARY"])
+    page, blocks, block = 64, 2048, 8
+    cols = (width + page - 1) // page
+    pool = cols * groups * page
+    d = "cuda"
+    pages = torch.randperm(cols * groups, dtype=torch.int, device=d).view(groups, cols)
+    pages[0, 1] = -1
+    req = torch.arange(rows, dtype=torch.int, device=d) % groups
+    lengths = width - torch.arange(rows, dtype=torch.int, device=d) - 1
+    q = torch.randn(rows, 32, 128, dtype=torch.bfloat16, device=d)
+    w = torch.randn(rows, 32, dtype=torch.bfloat16, device=d)
+    keys = torch.randint(256, (pool, 68), device=d, dtype=torch.uint8)
+    keys[:, 64:] = 125
+    n = (width + block - 1) // block
+    ids = torch.rand(rows, n, device=d).argsort(1)[:, :blocks].sort(1).values.int()
+    ids.masked_fill_(ids * block >= lengths[:, None], -1)
+    dense = torch.empty(rows, width, device=d)
+    compact = torch.empty(rows, blocks * block, device=d)
+    args = (rows, 32, width, groups, cols, page, pool)
+    inputs = (q, w, keys, pages, req, lengths)
+    call(lib.infiniops_hcu_index_logits, args, *inputs, dense)
+    fn = lib.infiniops_hcu_candidate_logits
+    fn.restype = ct.c_char_p
+    error = fn(
+        torch.cuda.current_device(),
+        P(torch.cuda.current_stream().cuda_stream),
+        *args,
+        *(P(x.data_ptr()) for x in (*inputs, ids)),
+        blocks,
+        block,
+        P(compact.data_ptr()),
+    )
+    assert not error, error
+    pos = (ids.long()[:, :, None] * block + torch.arange(block, device=d)).flatten(1)
+    expected = dense.gather(1, pos.clamp(0, width - 1))
+    expected.masked_fill_((pos < 0) | (pos >= lengths[:, None]), -torch.inf)
+    torch.testing.assert_close(compact, expected, atol=2e-4, rtol=1e-5)
+
+
 def check(rows, heads, width, local_only=False):
     lib = ct.CDLL(os.environ["INFINI_HCU_SPARSE_LIBRARY"])
     device = "cuda"
