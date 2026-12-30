@@ -361,7 +361,8 @@ def test_flash_attn_with_kvcache_dense(
     torch.testing.assert_close(actual_v_cache, expected_v_cache, rtol=0, atol=0)
 
 
-def test_mars_split_kv_mha(device, implementation_index, monkeypatch):
+@pytest.mark.parametrize("width", [1, 4])
+def test_mars_split_kv_mha(device, implementation_index, monkeypatch, width):
     if (
         device != "cuda"
         or implementation_index != 0
@@ -371,11 +372,11 @@ def test_mars_split_kv_mha(device, implementation_index, monkeypatch):
     # Enabling grouped decode must not select the single-KV-head kernel for MHA.
     monkeypatch.setenv("INFINIOPS_MARS_SPLIT_KV", "1")
     monkeypatch.setenv("INFINIOPS_MARS_GROUPED_DECODE", "1")
-    q = torch.randn((4, 1, 8, 128), dtype=torch.bfloat16, device=device)
+    q = torch.randn((4, width, 8, 128), dtype=torch.bfloat16, device=device)
     k = torch.randn((64, 256, 8, 128), dtype=q.dtype, device=device)
     v = torch.randn_like(k)
     table = torch.randperm(64, dtype=torch.int32, device=device).view(4, 16)
-    lengths = torch.tensor([1, 255, 257, 4096], dtype=torch.int32, device=device)
+    lengths = torch.tensor([width, 255, 257, 4096], dtype=torch.int32, device=device)
     expected, _ = _reference_flash_attn_with_kvcache(
         q, k, v, cache_seqlens=lengths, block_table=table, causal=True
     )

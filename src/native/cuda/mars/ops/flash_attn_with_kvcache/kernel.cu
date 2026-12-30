@@ -105,15 +105,17 @@ void Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>::operator()(
 
   Tensor_t partial_lse = nullptr, partial_out = nullptr;
   if (splits_ > 1) {
-    const int rows = batch * heads;
+    const int rows = batch * heads * query_length;
     auto* data =
         static_cast<char*>(workspace.data()) + Aligned(rows * sizeof(float));
     partial_lse = make_tensor4d(data, HCFLASHATTN_DATATYPE_FP32, splits_, batch,
-                                heads, 1, rows, heads, 1, 1);
+                                heads, query_length, rows, heads * query_length,
+                                query_length, 1);
     data += Aligned(rows * splits_ * sizeof(float));
     partial_out =
-        make_tensor5d(data, HCFLASHATTN_DATATYPE_FP32, splits_, batch, heads, 1,
-                      128, rows * 128, heads * 128, 128, 128, 1);
+        make_tensor5d(data, HCFLASHATTN_DATATYPE_FP32, splits_, batch, heads,
+                      query_length, 128, rows * 128, heads * query_length * 128,
+                      query_length * 128, 128, 1);
   }
   const auto status = mha_fwd_kvcache(
       hc_q, hc_k_cache, hc_v_cache, nullptr, nullptr, hc_seqlens, nullptr,

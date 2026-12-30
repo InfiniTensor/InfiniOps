@@ -36,7 +36,9 @@ class Operator<FlashAttnWithKvcache, Device::Type::kMars, 0>
     // Freeze the choice at preparation so replay always uses the same scratch.
     const char* opt = std::getenv("INFINIOPS_MARS_SPLIT_KV");
     if (opt && opt[0] == '1' && !opt[1] && num_splits == 0 &&
-        q.dtype() == DataType::kBFloat16 && q.size(0) <= 16 && q.size(1) == 1 &&
+        q.dtype() == DataType::kBFloat16 && q.size(0) <= 16 &&
+        (q.size(1) == 1 ||
+         (q.size(1) == 4 && causal && k_cache.size(2) == 8)) &&
         q.size(2) == 8 && q.size(3) == 128 && k_cache.size(1) == 256 &&
         (k_cache.size(2) == 1 || k_cache.size(2) == q.size(2)) && block_table &&
         block_table->size(1) >= 16 && window_size[0] == -1 &&
