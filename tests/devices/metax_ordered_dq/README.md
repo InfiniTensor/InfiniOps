@@ -66,8 +66,9 @@ Add INFINIOPS_METAX_MCFLASH_FOLDED_DQ=ON to a build with ordered dQ
 and paired keys enabled. This option is off by default. Preserve the
 compiler and floating-point options when comparing builds. The qualified
 C500 single-device comparison used -O3 -ffp-contract=off for attention.cc
-with INFINIOPS_METAX_MCFLASH_D72_PAIRED=ON. The folded option does not
-change flags for the existing providers.
+with INFINIOPS_METAX_MCFLASH_D72_PAIRED=ON. Either D72_PAIRED or FOLDED_DQ
+sets -ffp-contract=off for the full attention translation unit. When
+enabling folded without paired D72, revalidate the other paths in that unit.
 
 Only INFINIOPS_PREFER_ORDERED_DQ=1 at registry assembly allows automatic
 ordered selection. In this build, prefer folded for contiguous Q, K and

@@ -60,6 +60,9 @@ endif()
 if(INFINIOPS_METAX_MCFLASH_D72_PAIRED)
   target_compile_definitions(infiniops_package_metax_maca_mcflash_attention
     PRIVATE INFINIOPS_METAX_MCFLASH_D72_PAIRED=1)
+endif()
+if(INFINIOPS_METAX_MCFLASH_D72_PAIRED OR INFINIOPS_METAX_MCFLASH_FOLDED_DQ)
+  # Preserve explicit FMA operations and separate rounding in ordered reductions.
   target_compile_options(infiniops_package_metax_maca_mcflash_attention PRIVATE -ffp-contract=off)
 endif()
 if(INFINIOPS_METAX_MCFLASH_ORDERED_DQ)
