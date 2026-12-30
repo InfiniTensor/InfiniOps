@@ -25,10 +25,9 @@ __mlu_global__ void GatherPagedCacheKernel(
     const size_t block = static_cast<size_t>(
         block_table[sequence * max_blocks + offset / page_size]);
     const size_t token = offset % page_size;
-    const size_t source_offset =
-        block * static_cast<size_t>(block_stride) +
-        token * static_cast<size_t>(page_stride) +
-        head * static_cast<size_t>(head_stride);
+    const size_t source_offset = block * static_cast<size_t>(block_stride) +
+                                 token * static_cast<size_t>(page_stride) +
+                                 head * static_cast<size_t>(head_stride);
     const size_t destination_offset =
         (static_cast<size_t>(begin) + offset) * heads * head_dim +
         head * head_dim;

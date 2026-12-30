@@ -44,8 +44,7 @@ class Operator<FlashAttnWithKvcache, Device::Type::kCambricon, 16>
       linked::torch::cambricon::FlashAttnKvcache>::operator();
 
   bool capture_safe() const override {
-    return has_block_table_ &&
-           !has_rotary_cos_ && !has_cache_batch_idx_ &&
+    return has_block_table_ && !has_rotary_cos_ && !has_cache_batch_idx_ &&
            cache_leftpad_shape_.empty() && cache_seqlens_shape_.size() == 1;
   }
 };

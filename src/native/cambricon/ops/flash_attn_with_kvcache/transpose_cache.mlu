@@ -7,9 +7,9 @@ template <typename T>
 __mlu_global__ void CacheTransposeKernel(
     const T* src, T* dst, size_t batch, size_t cache_len, size_t heads,
     size_t head_dim, int64_t batch_stride, int64_t cache_stride,
-    int64_t head_stride, const int32_t* lengths,
-    const int32_t* block_table, size_t max_blocks,
-    size_t destination_block_size, int32_t* destination_block_table) {
+    int64_t head_stride, const int32_t* lengths, const int32_t* block_table,
+    size_t max_blocks, size_t destination_block_size,
+    int32_t* destination_block_table) {
   __nram__ T buffer[1024];
   const size_t max_context = max_blocks * cache_len;
   const size_t rows_per_batch = heads * max_context;
@@ -27,15 +27,14 @@ __mlu_global__ void CacheTransposeKernel(
     const size_t destination_block =
         sequence * blocks_per_sequence + destination_block_index;
     destination_block_table[sequence * blocks_per_sequence +
-                           destination_block_index] =
+                            destination_block_index] =
         static_cast<int32_t>(destination_block);
-    const size_t block =
-        static_cast<size_t>(block_table[sequence * max_blocks + offset / cache_len]);
+    const size_t block = static_cast<size_t>(
+        block_table[sequence * max_blocks + offset / cache_len]);
     const size_t token = offset % cache_len;
-    const size_t source_offset =
-        block * static_cast<size_t>(batch_stride) +
-        token * static_cast<size_t>(cache_stride) +
-        head * static_cast<size_t>(head_stride);
+    const size_t source_offset = block * static_cast<size_t>(batch_stride) +
+                                 token * static_cast<size_t>(cache_stride) +
+                                 head * static_cast<size_t>(head_stride);
     const size_t destination_offset =
         destination_block * heads * destination_block_size * head_dim +
         head * destination_block_size * head_dim +

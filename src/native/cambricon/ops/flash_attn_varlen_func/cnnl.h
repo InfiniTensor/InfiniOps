@@ -1,8 +1,10 @@
 #ifndef INFINI_OPS_CAMBRICON_FLASH_ATTN_VARLEN_FUNC_CNNL_H_
 #define INFINI_OPS_CAMBRICON_FLASH_ATTN_VARLEN_FUNC_CNNL_H_
 
-#include <cassert>
+#include <cnnl_extra.h>
+
 #include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -10,8 +12,6 @@
 #include <optional>
 #include <stdexcept>
 #include <vector>
-
-#include <cnnl_extra.h>
 
 #include "base/flash_attn_varlen_func.h"
 #include "native/cambricon/cnnl_utils.h"
@@ -47,9 +47,8 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kCambricon>
     : public FlashAttnVarlenFunc {
  public:
   static bool supports(
-      const Tensor q, const Tensor k, const Tensor v,
-      const Tensor cu_seqlens_q, const Tensor cu_seqlens_k,
-      const std::optional<Tensor> alibi_slopes,
+      const Tensor q, const Tensor k, const Tensor v, const Tensor cu_seqlens_q,
+      const Tensor cu_seqlens_k, const std::optional<Tensor> alibi_slopes,
       const std::optional<Tensor> block_table, const int64_t max_seqlen_q,
       const int64_t max_seqlen_k, const double dropout_p,
       const std::optional<double> softmax_scale, const bool causal,
@@ -59,15 +58,13 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kCambricon>
     if (q.device().type() != Device::Type::kCambricon ||
         q.device().index() < 0 || q.ndim() != 3 || k.ndim() != 4 ||
         v.ndim() != 4 || k.shape() != v.shape() ||
-        (q.dtype() != DataType::kFloat16 &&
-         q.dtype() != DataType::kBFloat16) ||
+        (q.dtype() != DataType::kFloat16 && q.dtype() != DataType::kBFloat16) ||
         k.dtype() != q.dtype() || v.dtype() != q.dtype() ||
         out.dtype() != q.dtype() || out.shape() != q.shape() ||
-        q.size(1) == 0 || k.size(2) == 0 ||
-        q.size(1) % k.size(2) != 0 || q.size(2) != k.size(3) ||
-        q.size(2) > 512 || q.stride(-1) != 1 || k.stride(-1) != 1 ||
-        v.stride(-1) != 1 || out.stride(-1) != 1 || !q.data() || !k.data() ||
-        !v.data() || !out.data()) {
+        q.size(1) == 0 || k.size(2) == 0 || q.size(1) % k.size(2) != 0 ||
+        q.size(2) != k.size(3) || q.size(2) > 512 || q.stride(-1) != 1 ||
+        k.stride(-1) != 1 || v.stride(-1) != 1 || out.stride(-1) != 1 ||
+        !q.data() || !k.data() || !v.data() || !out.data()) {
       return false;
     }
     if (cu_seqlens_q.dtype() != DataType::kInt32 ||
@@ -86,8 +83,8 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kCambricon>
       return false;
     }
 
-    const auto scale = softmax_scale.value_or(1.0 / std::sqrt(
-                                                    static_cast<double>(q.size(2))));
+    const auto scale =
+        softmax_scale.value_or(1.0 / std::sqrt(static_cast<double>(q.size(2))));
     return !alibi_slopes && cu_seqlens_q.device() == q.device() &&
            cu_seqlens_k.device() == q.device() &&
            block_table->device() == q.device() && max_seqlen_q > 0 &&
@@ -100,38 +97,38 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kCambricon>
            !deterministic && !return_attn_probs && !softmax_lse && !s_dmask;
   }
 
-  Operator(
-      const Tensor q, const Tensor k, const Tensor v,
-      const Tensor cu_seqlens_q, const Tensor cu_seqlens_k,
-      const std::optional<Tensor> alibi_slopes,
-      const std::optional<Tensor> block_table, const int64_t max_seqlen_q,
-      const int64_t max_seqlen_k, const double dropout_p,
-      const std::optional<double> softmax_scale, const bool causal,
-      const std::vector<int64_t>& window_size, const double softcap,
-      const bool deterministic, const bool return_attn_probs, const Tensor out,
-      std::optional<Tensor> softmax_lse, std::optional<Tensor> s_dmask)
-      : FlashAttnVarlenFunc(q, k, v, cu_seqlens_q, cu_seqlens_k,
-                            alibi_slopes, block_table, max_seqlen_q,
-                            max_seqlen_k, dropout_p, softmax_scale, causal,
-                            window_size, softcap, deterministic,
-                            return_attn_probs, out, softmax_lse, s_dmask) {
+  Operator(const Tensor q, const Tensor k, const Tensor v,
+           const Tensor cu_seqlens_q, const Tensor cu_seqlens_k,
+           const std::optional<Tensor> alibi_slopes,
+           const std::optional<Tensor> block_table, const int64_t max_seqlen_q,
+           const int64_t max_seqlen_k, const double dropout_p,
+           const std::optional<double> softmax_scale, const bool causal,
+           const std::vector<int64_t>& window_size, const double softcap,
+           const bool deterministic, const bool return_attn_probs,
+           const Tensor out, std::optional<Tensor> softmax_lse,
+           std::optional<Tensor> s_dmask)
+      : FlashAttnVarlenFunc(q, k, v, cu_seqlens_q, cu_seqlens_k, alibi_slopes,
+                            block_table, max_seqlen_q, max_seqlen_k, dropout_p,
+                            softmax_scale, causal, window_size, softcap,
+                            deterministic, return_attn_probs, out, softmax_lse,
+                            s_dmask) {
     Initialize(q, k, cu_seqlens_q, *block_table, out, max_seqlen_q,
                max_seqlen_k, softmax_scale);
   }
 
   using FlashAttnVarlenFunc::operator();
 
-  void operator()(
-      const Tensor q, const Tensor k, const Tensor v,
-      const Tensor cu_seqlens_q, const Tensor cu_seqlens_k,
-      const std::optional<Tensor> alibi_slopes,
-      const std::optional<Tensor> block_table, const int64_t max_seqlen_q,
-      const int64_t max_seqlen_k, const double dropout_p,
-      const std::optional<double> softmax_scale, const bool causal,
-      const std::vector<int64_t> window_size, const double softcap,
-      const bool deterministic, const bool return_attn_probs, const Tensor out,
-      std::optional<Tensor> softmax_lse,
-      std::optional<Tensor> s_dmask) const override {
+  void operator()(const Tensor q, const Tensor k, const Tensor v,
+                  const Tensor cu_seqlens_q, const Tensor cu_seqlens_k,
+                  const std::optional<Tensor> alibi_slopes,
+                  const std::optional<Tensor> block_table,
+                  const int64_t max_seqlen_q, const int64_t max_seqlen_k,
+                  const double dropout_p,
+                  const std::optional<double> softmax_scale, const bool causal,
+                  const std::vector<int64_t> window_size, const double softcap,
+                  const bool deterministic, const bool return_attn_probs,
+                  const Tensor out, std::optional<Tensor> softmax_lse,
+                  std::optional<Tensor> s_dmask) const override {
     if (!supports(q, k, v, cu_seqlens_q, cu_seqlens_k, alibi_slopes,
                   block_table, max_seqlen_q, max_seqlen_k, dropout_p,
                   softmax_scale, causal, window_size, softcap, deterministic,
@@ -143,8 +140,8 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kCambricon>
     if (!workspace_ && !default_workspace_) {
       default_workspace_ = cnrt_utils::AllocateDeviceBuffer(workspace_size_);
     }
-    auto* workspace = static_cast<char*>(workspace_ ? workspace_
-                                                    : default_workspace_.get());
+    auto* workspace =
+        static_cast<char*>(workspace_ ? workspace_ : default_workspace_.get());
     const auto available =
         workspace_ ? workspace_size_in_bytes_ : workspace_size_;
     assert(available >= workspace_size_ &&
@@ -158,9 +155,9 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kCambricon>
     const auto queue = static_cast<cnrtQueue_t>(stream_ ? stream_ : 0);
 
     INFINI_OPS_CNNL_CHECK(cnnlSetQueue(cnnl_handle_.get(), queue));
-    INFINI_OPS_CNNL_CHECK(cnnlCopy_v2(
-        cnnl_handle_.get(), q_source_desc_.get(), q.data(),
-        packed_q_desc_.get(), packed_q, copy_workspace, copy_workspace_size_));
+    INFINI_OPS_CNNL_CHECK(cnnlCopy_v2(cnnl_handle_.get(), q_source_desc_.get(),
+                                      q.data(), packed_q_desc_.get(), packed_q,
+                                      copy_workspace, copy_workspace_size_));
     CambriconGatherPagedCacheLaunch(
         queue, k.data(), packed_k, cu_seqlens_q.size(0) - 1, k.size(1),
         k.size(2), k.size(3), k.stride(0), k.stride(1), k.stride(2),
@@ -182,9 +179,8 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kCambricon>
         nullptr, nullptr, nullptr, nullptr, packed_out_desc_.get(),
         packed_out));
     INFINI_OPS_CNNL_CHECK(cnnlCopy_v2(
-        cnnl_handle_.get(), packed_out_desc_.get(), packed_out,
-        out_desc_.get(), const_cast<void*>(out.data()), copy_workspace,
-        copy_workspace_size_));
+        cnnl_handle_.get(), packed_out_desc_.get(), packed_out, out_desc_.get(),
+        const_cast<void*>(out.data()), copy_workspace, copy_workspace_size_));
     CNRT_CHECK(cnrtGetLastError());
   }
 
@@ -199,9 +195,9 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kCambricon>
     return (value + 127) / 128 * 128;
   }
 
-  void Initialize(const Tensor& q, const Tensor& k,
-                  const Tensor& cu_seqlens_q, const Tensor& block_table,
-                  const Tensor& out, int64_t max_seqlen_q, int64_t max_seqlen_k,
+  void Initialize(const Tensor& q, const Tensor& k, const Tensor& cu_seqlens_q,
+                  const Tensor& block_table, const Tensor& out,
+                  int64_t max_seqlen_q, int64_t max_seqlen_k,
                   const std::optional<double>& softmax_scale) {
     const auto batch = cu_seqlens_q.size(0) - 1;
     const auto max_context = block_table.size(1) * k.size(1);
@@ -211,8 +207,7 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kCambricon>
     const Tensor::Shape out_shape{out.shape()};
     const Tensor::Strides out_strides{out.strides()};
     const Tensor::Shape packed_q_shape{q.size(0), q.size(1), q.size(2)};
-    const Tensor::Shape packed_kv_shape{
-        packed_k_tokens, k.size(2), k.size(3)};
+    const Tensor::Shape packed_kv_shape{packed_k_tokens, k.size(2), k.size(3)};
     const Tensor::Strides packed_q_strides{
         static_cast<Tensor::Stride>(q.size(1) * q.size(2)),
         static_cast<Tensor::Stride>(q.size(2)), 1};
@@ -225,8 +220,8 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kCambricon>
         cnnl_utils::MakeTensorDescriptor(q.dtype(), q_shape, q_strides);
     out_desc_ =
         cnnl_utils::MakeTensorDescriptor(q.dtype(), out_shape, out_strides);
-    packed_q_desc_ = cnnl_utils::MakeTensorDescriptor(
-        q.dtype(), packed_q_shape, packed_q_strides);
+    packed_q_desc_ = cnnl_utils::MakeTensorDescriptor(q.dtype(), packed_q_shape,
+                                                      packed_q_strides);
     packed_out_desc_ = cnnl_utils::MakeTensorDescriptor(
         q.dtype(), packed_q_shape, packed_q_strides);
     packed_k_desc_ = cnnl_utils::MakeTensorDescriptor(
@@ -241,8 +236,7 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kCambricon>
         Tensor::Strides{cu_seqlens_q.strides()});
 
     cnnlFlashAttentionDescriptor_t raw_descriptor = nullptr;
-    INFINI_OPS_CNNL_CHECK(
-        cnnlCreateFlashAttentionDescriptor(&raw_descriptor));
+    INFINI_OPS_CNNL_CHECK(cnnlCreateFlashAttentionDescriptor(&raw_descriptor));
     attention_desc_.reset(raw_descriptor);
     const auto scale = static_cast<float>(softmax_scale.value_or(
         1.0 / std::sqrt(static_cast<double>(q.size(2)))));
@@ -260,17 +254,17 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kCambricon>
 
     std::size_t q_copy_size = 0;
     std::size_t out_copy_size = 0;
-    INFINI_OPS_CNNL_CHECK(cnnlGetCopyWorkspaceSize(
-        cnnl_handle_.get(), q_source_desc_.get(), packed_q_desc_.get(),
-        &q_copy_size));
-    INFINI_OPS_CNNL_CHECK(cnnlGetCopyWorkspaceSize(
-        cnnl_handle_.get(), packed_out_desc_.get(), out_desc_.get(),
-        &out_copy_size));
+    INFINI_OPS_CNNL_CHECK(
+        cnnlGetCopyWorkspaceSize(cnnl_handle_.get(), q_source_desc_.get(),
+                                 packed_q_desc_.get(), &q_copy_size));
+    INFINI_OPS_CNNL_CHECK(
+        cnnlGetCopyWorkspaceSize(cnnl_handle_.get(), packed_out_desc_.get(),
+                                 out_desc_.get(), &out_copy_size));
     copy_workspace_size_ = std::max(q_copy_size, out_copy_size);
 
     const auto q_bytes = AlignUp(q.numel() * q.element_size());
-    const auto k_bytes = AlignUp(packed_k_tokens * k.size(2) * k.size(3) *
-                                 k.element_size());
+    const auto k_bytes =
+        AlignUp(packed_k_tokens * k.size(2) * k.size(3) * k.element_size());
     const auto out_bytes = AlignUp(q.numel() * q.element_size());
     q_offset_ = 0;
     k_offset_ = q_offset_ + q_bytes;
@@ -278,8 +272,7 @@ class Operator<FlashAttnVarlenFunc, Device::Type::kCambricon>
     out_offset_ = v_offset_ + k_bytes;
     copy_offset_ = out_offset_ + out_bytes;
     attention_offset_ = copy_offset_ + AlignUp(copy_workspace_size_);
-    workspace_size_ =
-        attention_offset_ + AlignUp(attention_workspace_size_);
+    workspace_size_ = attention_offset_ + AlignUp(attention_workspace_size_);
   }
 
   cnnl_utils::Handle cnnl_handle_{};

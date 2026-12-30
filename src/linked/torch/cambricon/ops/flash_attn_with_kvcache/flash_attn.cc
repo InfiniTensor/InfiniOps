@@ -78,22 +78,22 @@ std::vector<at::Tensor> RunDevicePagedAttention(
   auto block_ids = block_table->to(at::kInt);
 
   if (k.has_value()) {
-    auto positions = lengths.view({batch_size, 1}) +
-                     at::arange(append_length, lengths.options()).view(
-                         {1, append_length});
+    auto positions =
+        lengths.view({batch_size, 1}) +
+        at::arange(append_length, lengths.options()).view({1, append_length});
     auto page_columns = positions / page_size;
     auto page_offsets = positions.remainder(page_size);
     auto rows = block_ids.gather(1, page_columns) * page_size + page_offsets;
-    auto flat_k = k_cache.view({k_cache.size(0) * page_size, kv_heads,
-                                head_size});
-    auto flat_v = v_cache.view({v_cache.size(0) * page_size, kv_heads,
-                                head_size});
+    auto flat_k =
+        k_cache.view({k_cache.size(0) * page_size, kv_heads, head_size});
+    auto flat_v =
+        v_cache.view({v_cache.size(0) * page_size, kv_heads, head_size});
     flat_k.index_copy_(0, rows.reshape({-1}),
-                       k->contiguous().view({batch_size * append_length,
-                                             kv_heads, head_size}));
+                       k->contiguous().view(
+                           {batch_size * append_length, kv_heads, head_size}));
     flat_v.index_copy_(0, rows.reshape({-1}),
-                       v->contiguous().view({batch_size * append_length,
-                                             kv_heads, head_size}));
+                       v->contiguous().view(
+                           {batch_size * append_length, kv_heads, head_size}));
   }
 
   auto zero = at::zeros({1}, lengths.options());
@@ -113,12 +113,10 @@ std::vector<at::Tensor> RunDevicePagedAttention(
     auto pages_v = v_cache.index_select(0, gather_block_ids);
     auto packed_k = pages_k.reshape({-1, kv_heads, head_size}).contiguous();
     auto packed_v = pages_v.reshape({-1, kv_heads, head_size}).contiguous();
-    auto packed_q = q.select(0, batch)
-                        .contiguous()
-                        .view({query_length, num_heads, head_size});
+    auto packed_q = q.select(0, batch).contiguous().view(
+        {query_length, num_heads, head_size});
     auto batch_length = lengths.select(0, batch) + append_length;
-    auto cu_seqlens_k =
-        at::cat({zero, batch_length.view({1})}, 0).contiguous();
+    auto cu_seqlens_k = at::cat({zero, batch_length.view({1})}, 0).contiguous();
 
     std::optional<const at::Tensor> no_leftpad_k;
     std::optional<at::Tensor> no_block_table;
@@ -128,9 +126,9 @@ std::vector<at::Tensor> RunDevicePagedAttention(
     const auto result = ::mha_varlen_fwd(
         packed_q, packed_k, packed_v, packed_out, cu_seqlens_q, cu_seqlens_k,
         seqused_k, no_leftpad_k, no_block_table, alibi_slopes,
-        static_cast<int>(query_length), static_cast<int>(table_width * page_size),
-        0.0f, softmax_scale, false, causal, window_size_left,
-        window_size_right, 0.0f, false, generator);
+        static_cast<int>(query_length),
+        static_cast<int>(table_width * page_size), 0.0f, softmax_scale, false,
+        causal, window_size_left, window_size_right, 0.0f, false, generator);
     assert(result.size() > 5 &&
            "Cambricon FlashAttention returned an incomplete result");
     result_outs.push_back(
@@ -175,9 +173,9 @@ std::vector<at::Tensor> FlashAttnKvcache::Call(
   assert(!paged || !cache_batch_idx.has_value());
 
   if (paged && cache_seqlens.has_value()) {
-    return RunDevicePagedAttention(
-        q, k_cache, v_cache, k, v, cache_seqlens, block_table, alibi_slopes,
-        softmax_scale, causal, window_size_left, window_size_right);
+    return RunDevicePagedAttention(q, k_cache, v_cache, k, v, cache_seqlens,
+                                   block_table, alibi_slopes, softmax_scale,
+                                   causal, window_size_left, window_size_right);
   }
 
   std::vector<int32_t> lengths(
