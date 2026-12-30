@@ -128,4 +128,7 @@ to a resolved provider DSO are tracked as CMake configure and link dependencies.
 
 A linked provider declares an implementation slot of `16` or greater in its
 `Operator` specialization. The slot must be unique for that operator and
-device.
+device. On Kunlun, a linked provider specialization must also declare
+`static constexpr bool kLinkedProvider = true;` so `ActiveImplementations` can
+distinguish it from generic template declarations; Kunlun builds require
+`-DWITH_LINKED=ON`.

@@ -1,0 +1,6 @@
+library: apiinfer
+link_libraries:
+  - xpuapi
+required_symbols:
+  - "int infer_ops::reshape_and_cache<float16, int>(baidu::xpu::api::Context*, float16 const*, float16 const*, float16*, float16*, int*, long, long, long, long, long, long, long, long, long, long, long, long)"
+  - "int infer_ops::reshape_and_cache<bfloat16, int>(baidu::xpu::api::Context*, bfloat16 const*, bfloat16 const*, bfloat16*, bfloat16*, int*, long, long, long, long, long, long, long, long, long, long, long, long)"

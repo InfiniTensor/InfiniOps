@@ -83,7 +83,7 @@ __global__ void BroadcastGqaKernel(const unsigned short* in,
 }
 
 __global__ void GatherPageKernel(long long* out, const long long* cache,
-                                 const int* block_table, int bt_stride,
+                                 const int* block_table, int max_blocks_per_seq,
                                  int page_size, int kv_heads, int dim, int clen,
                                  int num_blocks) {
   const int words = dim / 4;
@@ -95,9 +95,13 @@ __global__ void GatherPageKernel(long long* out, const long long* cache,
     // Bounds guard: a wild block-table entry (unwritten padding, scheduler
     // race) must not become an arbitrary-address read — the P800 faults
     // hard on out-of-range device addresses (NoC hang, card poisoned).
-    // A guarded row is zero-filled instead.
-    const int page_idx = (token / page_size) * bt_stride;
-    const int blk = page_idx >= 0 ? block_table[page_idx] : -1;
+    // A guarded row is zero-filled instead. `block_table` already points at
+    // this batch's row, so page indexing is within the row (not multiplied
+    // by the row stride).
+    const int page_idx = token / page_size;
+    const int blk = (page_idx >= 0 && page_idx < max_blocks_per_seq)
+                        ? block_table[page_idx]
+                        : -1;
     const int off = token % page_size;
     auto dst = out + t * (unsigned long long)words;
     if (blk < 0 || blk >= num_blocks) {
@@ -210,15 +214,15 @@ void LaunchGqaBroadcast(void* out, const void* in, int tokens, int kv_heads,
 }
 
 void LaunchGatherPage(void* out, const void* cache, const void* block_table,
-                      int bt_stride, int page_size, int kv_heads, int dim,
-                      int clen, int num_blocks, int tag, void* stream) {
+                      int max_blocks_per_seq, int page_size, int kv_heads,
+                      int dim, int clen, int num_blocks, int tag, void* stream) {
   // GatherPageKernel moves 16-bit words verbatim; the tag exists for
   // symmetry with the packed family (and future dtype-aware kernels).
   (void)tag;
   klgemm::GatherPageKernel<<<8u, 64u, static_cast<XPUStream>(stream)>>>(
       static_cast<long long*>(out), static_cast<const long long*>(cache),
-      static_cast<const int*>(block_table), bt_stride, page_size, kv_heads, dim,
-      clen, num_blocks);
+      static_cast<const int*>(block_table), max_blocks_per_seq, page_size,
+      kv_heads, dim, clen, num_blocks);
 }
 
 void LaunchQK(void* scores, const void* q, const void* k, float scale, int clen,

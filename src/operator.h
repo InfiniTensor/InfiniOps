@@ -792,12 +792,24 @@ constexpr std::size_t kMaxImplementations = 32;
 // `std::is_base_of` distinguishes the two at compile time, eliminating the
 // need for manual `registry.h` files.
 //
+// Linked providers explicitly opt in to being active for Kunlun. Checking
+// only `N >= 16` would also activate any unrelated template declaration that
+// happens to use that slot even when no definition exists.
+template <typename Provider, typename = void>
+struct IsLinkedProvider : std::false_type {};
+
+template <typename Provider>
+struct IsLinkedProvider<Provider,
+                        std::void_t<decltype(Provider::kLinkedProvider)>>
+    : std::bool_constant<Provider::kLinkedProvider> {};
+
 // ATen (torch) backend slots on Kunlun are never active: the device-generic
 // `Operator<Op, kDev, N>` templates in generated/torch and src/torch/ops
 // derive from the op base for every device, but no Kunlun instantiation
-// exists, so slot N>0 would register an implementation whose constructor and
-// operator() are undefined. Restricting Kunlun to slot 0 (its native
-// specializations) keeps the dispatcher honest and the library linkable.
+// exists, so torch/vendor slots would register an implementation whose
+// constructor and operator() are undefined. Kunlun keeps slot 0 for native
+// specializations plus linked-provider slots (16 and above) whose provider
+// class declares `static constexpr bool kLinkedProvider = true`.
 template <typename Key, Device::Type kDev, std::size_t N,
           bool = std::is_base_of_v<Key, Operator<Key, kDev, N>>>
 struct ActiveImplementationsImpl {
@@ -806,7 +818,10 @@ struct ActiveImplementationsImpl {
 
 template <typename Key, std::size_t N>
 struct ActiveImplementationsImpl<Key, Device::Type::kKunlun, N, true> {
-  using type = std::conditional_t<N == 0, List<N>, List<>>;
+  using provider = Operator<Key, Device::Type::kKunlun, N>;
+  using type = std::conditional_t<N == 0 || (N >= 16 &&
+                                             IsLinkedProvider<provider>::value),
+                                  List<N>, List<>>;
 };
 
 template <typename Key, Device::Type kDev, std::size_t N>
