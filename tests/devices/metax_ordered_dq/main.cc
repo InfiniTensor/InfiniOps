@@ -61,6 +61,7 @@ struct ShapeCase {
   int layout; // token-major, Q/K head-major, all head-major
   bool analytic = false;
   std::optional<double> scale = {};
+  bool mixed = false;
 };
 
 Word bf(float x) {
@@ -80,7 +81,11 @@ struct Event {
   ~Event() { mcEventDestroy(e); }
 };
 
-void run(ShapeCase c, int pairs, bool paired) {
+enum class Probe { Vendor, Paired, Folded, FoldedVsPair };
+void run(ShapeCase c, int pairs, Probe probe) {
+  const bool exact = probe != Probe::Vendor;
+  const bool folded = probe == Probe::Folded || probe == Probe::FoldedVsPair;
+  const bool compare_pair = probe == Probe::FoldedVsPair;
   const int n=c.n, m=c.m, h=c.h, hk=c.hk, d=c.d, nq=n*h*d, nk=m*hk*d;
   std::cout << "CASE " << n << ' ' << m << ' ' << h << ' ' << hk << ' ' << d
             << " causal=" << c.causal << " layout=" << c.layout << " analytic=" << c.analytic << std::endl;
@@ -94,7 +99,11 @@ void run(ShapeCase c, int pairs, bool paired) {
   cq[0]=ck[0]=0; cq[1]=n; ck[1]=m;
   cq.upload(); ck.upload();
   std::mt19937 rng(4717);
-  auto rnd=[&] { return bf((int(rng()%129)-64)/64.f); };
+  auto rnd=[&] {
+    if (!c.mixed) return bf((int(rng()%129)-64)/64.f);
+    const int mantissa=int(rng()%511)-255;
+    return bf(std::ldexp(float(mantissa), -7-int(rng()%19)));
+  };
   for(int t=0;t<nq;++t) {
     q[t]=c.analytic ? 0 : rnd();
     g[t]=c.analytic ? bf(t%d==d-1) : rnd();
@@ -126,10 +135,15 @@ void run(ShapeCase c, int pairs, bool paired) {
   const auto pair=std::string("metax.mcflash.varlen_backward.paired_keys_64_128:")+Backward::hash;
   const char *preference=std::getenv("INFINIOPS_PREFER_ORDERED_DQ");
   const bool enabled=preference && std::string(preference)=="1";
-  const auto preferred=r.can_prepare<Backward>(ctx,b,attr,Policy{pair}) ? pair : ordered;
+  const auto fold=std::string("metax.mcflash.varlen_backward.folded_dq_64_128:")+Backward::hash;
+  const bool available=bool(r.can_prepare<Backward>(ctx,b,attr,Policy{fold}));
+  require(!folded || available,"folded comparison requires a folded build");
+  const bool use_fold=available && !c.causal && d==64 && n>=1024 && n==m && h==hk &&
+                      a.q.IsContiguous() && a.k.IsContiguous() && a.v.IsContiguous();
+  const auto preferred=use_fold ? fold : r.can_prepare<Backward>(ctx,b,attr,Policy{pair}) ? pair : ordered;
   const auto implicit=enabled ? preferred : vendor;
-  const auto id=paired ? ordered : vendor;
-  const auto target=paired ? pair : ordered;
+  const auto id=compare_pair ? pair : exact ? ordered : vendor;
+  const auto target=folded ? fold : exact ? pair : ordered;
   auto orig=r.prepare<Backward>(ctx,b,attr,id==implicit ? Policy{} : Policy{id});
   auto fix=r.prepare<Backward>(ctx,b,attr,target==implicit ? Policy{} : Policy{target});
   require(orig.provider_id()==id && fix.provider_id()==target,"wrong backward provider");
@@ -195,9 +209,9 @@ void run(ShapeCase c, int pairs, bool paired) {
     if(p==0) ref[mode]=dq.host;
     else if(ref[mode]!=dq.host) ++changed[mode];
     require(changed[1]==0,"ordered dQ varied");
-    if(paired && (p || w)) {
-      require(changed[0]==0,"DQ64 control varied");
-      require(dq.host==ref[0],"paired keys differ from DQ64");
+    if(exact && (p || w)) {
+      require(changed[0]==0,"ordered control varied");
+      require(dq.host==ref[0],"dQ differs from ordered control");
     }
     for(auto *x:{&q,&k,&v,&out,&g}) x->download(true);
     cq.download(true); ck.download(true); lse.download(true);
@@ -245,7 +259,9 @@ void run(ShapeCase c, int pairs, bool paired) {
             << " oracle_count=" << cnt << " oracle_peak=" << peak << '\n';
   for(int mode:{0,1}) {
     auto &t=times[mode];
-    std::cout << (paired ? (mode?"paired":"dq64") : (mode?"ordered":"original")) << " changed=" << changed[mode] << "/" << pairs
+    const char *control = !exact ? "original" : (compare_pair ? "paired" : "dq64");
+    const char *candidate = !exact ? "ordered" : (folded ? "folded" : "paired");
+    std::cout << (mode ? candidate : control) << " changed=" << changed[mode] << "/" << pairs
               << " maxabs=" << maxerr[mode] << " rms=" << std::sqrt(ss[mode]/cnt) << " samples_ms=";
     for(float v0:t) std::cout << v0 << ",";
     std::sort(t.begin(),t.end());
@@ -255,8 +271,14 @@ void run(ShapeCase c, int pairs, bool paired) {
 } // namespace
 
 int main(int argc, char **argv) try {
-  const bool paired=argc==2 && std::string(argv[1])=="--paired";
-  require(argc==1 || paired, "usage: ordered_dq [--paired]");
+  Probe probe=Probe::Vendor;
+  if(argc!=1) {
+    const std::string arg=argc==2 ? argv[1] : "";
+    if(arg=="--paired") probe=Probe::Paired;
+    else if(arg=="--folded") probe=Probe::Folded;
+    else if(arg=="--folded-vs-pair") probe=Probe::FoldedVsPair;
+    else throw std::invalid_argument("usage: ordered_dq [--paired|--folded|--folded-vs-pair]");
+  }
   int devices=0;
   check(mcGetDeviceCount(&devices)); require(devices==1,"expose exactly one approved device");
   check(mcSetDevice(0));
@@ -269,8 +291,8 @@ int main(int argc, char **argv) try {
     {31,17,4,2,64,false,2,false,0.0625},
     {1536,1536,32,8,128,false,0},
   };
-  for(auto c:cases) run(c,12,paired);
-  if(paired) {
+  for(auto c:cases) run(c,12,probe);
+  if(probe!=Probe::Vendor) {
     // Long causal interiors, power-of-two boundaries and both sides of a key tail.
     const ShapeCase more[]={
       {1023,1023,32,8,128,true,1}, {1024,1024,32,32,128,true,0},
@@ -281,7 +303,20 @@ int main(int argc, char **argv) try {
       {400,400,32,8,128,true,1}, {452,452,32,8,128,true,1},
       {495,495,32,8,128,true,1}
     };
-    for(auto c:more) run(c,12,true);
+    for(auto c:more) run(c,12,probe);
+    if(probe!=Probe::Paired) {
+      // Nonuniform exponents exercise roundoff in the per-lane dot
+      // products and the butterfly, even before the dQ updates.
+      run({97,81,4,2,64,false,2,false,0.15625,true},12,probe);
+      run({161,161,8,2,128,true,1,false,0.09375,true},12,probe);
+      // Both sides of the length preference and independently excluded layouts.
+      for(int t:{1023,1024,1536}) run({t,t,8,8,64,false,0},12,probe);
+      run({1024,1024,8,8,64,true,0},12,probe);
+      run({1024,1024,8,4,64,false,0},12,probe);
+      run({1024,1024,8,8,64,false,1},12,probe);
+      run({1024,1024,8,8,64,false,2},12,probe);
+      run({1024,1023,8,8,64,false,0},12,probe);
+    }
   }
   check(mcDeviceSynchronize());
   std::cout << "PASS repeatability, guards, unchanged dK/dV and analytic checks. Review sampled errors and timings.\n";

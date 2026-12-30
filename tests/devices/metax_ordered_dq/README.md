@@ -59,3 +59,37 @@ Each of the ten existing cases and ten extra cases reports twelve paired
 samples after warm-up. Compare same-index samples in the two arrays.
 Report the paired differences and the individual medians separately.
 A correctness pass alone says nothing about speed.
+
+## Comparing the folded implementation
+
+Add INFINIOPS_METAX_MCFLASH_FOLDED_DQ=ON to a build with ordered dQ
+and paired keys enabled. This option is off by default. Preserve the
+compiler and floating-point options when comparing builds. The qualified
+C500 single-device comparison used -O3 -ffp-contract=off for attention.cc
+with INFINIOPS_METAX_MCFLASH_D72_PAIRED=ON. The folded option does not
+change flags for the existing providers.
+
+Only INFINIOPS_PREFER_ORDERED_DQ=1 at registry assembly allows automatic
+ordered selection. In this build, prefer folded for contiguous Q, K and
+V in equal-length, non-causal multi-head attention with equal head counts,
+width 64 and at least 1024 tokens. Existing validation still applies,
+including BF16, wave64, a single sequence and a maximum of 1536 tokens.
+The length threshold is experimental. Keep paired keys for the other
+eligible ordered shapes. No preference keeps the vendor baseline. Explicit
+pins and fixed preparations retain their existing semantics. The explicit
+folded ID accepts qualified widths 64 and 128 for comparisons.
+
+Under the same controller, use fresh processes for each of these commands.
+Repeat with the preference unset to check implicit vendor selection.
+
+```sh
+INFINIOPS_PREFER_ORDERED_DQ=1 bdq/ordered_dq --folded
+INFINIOPS_PREFER_ORDERED_DQ=1 bdq/ordered_dq --folded-vs-pair
+```
+
+The first compares DQ64 to folded, the second compares paired keys to
+folded. Each compares all three gradients bitwise over the original 20
+shapes, two inputs with mixed exponents and eight length, mask, layout,
+grouping and rectangular controls. Record the implicit ID separately from
+the two measured IDs. The existing --paired mode continues to compare
+DQ64 to paired keys even where the implicit route prefers folded.

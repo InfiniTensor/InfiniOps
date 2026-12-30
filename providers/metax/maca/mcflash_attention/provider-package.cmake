@@ -22,7 +22,15 @@ option(INFINIOPS_METAX_MCFLASH_ORDERED_DQ
   "Recompute packed BF16 dQ in fixed key order at widths 64 and 128" OFF)
 option(INFINIOPS_METAX_MCFLASH_PAIRED_KEYS
   "Pair adjacent packed attention keys in the ordered dQ path" OFF)
+option(INFINIOPS_METAX_MCFLASH_FOLDED_DQ
+  "Register folded ordered dQ and prefer it for long dense non-causal width-64 MHA when ordered dQ is requested" OFF)
 set(_mcflash_saved_headers)
+if(INFINIOPS_METAX_MCFLASH_FOLDED_DQ)
+  if(NOT INFINIOPS_METAX_MCFLASH_PAIRED_KEYS)
+    message(FATAL_ERROR "Folded dQ requires INFINIOPS_METAX_MCFLASH_PAIRED_KEYS")
+  endif()
+  list(APPEND _mcflash_saved_headers folded_dq.cuh)
+endif()
 if(INFINIOPS_METAX_MCFLASH_PAIRED_KEYS)
   if(NOT INFINIOPS_METAX_MCFLASH_ORDERED_DQ)
     message(FATAL_ERROR "Paired keys require INFINIOPS_METAX_MCFLASH_ORDERED_DQ")
@@ -61,4 +69,8 @@ endif()
 if(INFINIOPS_METAX_MCFLASH_PAIRED_KEYS)
   target_compile_definitions(infiniops_package_metax_maca_mcflash_attention
     PRIVATE INFINIOPS_METAX_MCFLASH_PAIRED_KEYS=1)
+endif()
+if(INFINIOPS_METAX_MCFLASH_FOLDED_DQ)
+  target_compile_definitions(infiniops_package_metax_maca_mcflash_attention
+    PRIVATE INFINIOPS_METAX_MCFLASH_FOLDED_DQ=1)
 endif()

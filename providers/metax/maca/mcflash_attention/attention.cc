@@ -396,9 +396,13 @@ __global__ void collapse_groups(const __maca_bfloat16 *src_k, const __maca_bfloa
 #if defined(INFINIOPS_METAX_MCFLASH_PAIRED_KEYS)
 #include "paired_dq.cuh"
 #endif
+#if defined(INFINIOPS_METAX_MCFLASH_FOLDED_DQ)
+#include "folded_dq.cuh"
+#endif
 #endif
 
-template<bool PairKeys = false>
+enum class DQKernel { Ordered, Paired, Folded };
+template<DQKernel DQMode = DQKernel::Ordered>
 class TrainingBackwardPlan final : public sdk::Implementation<Backward> {
   Descriptors owner_;
   TrainingWorkspace w_;
@@ -469,9 +473,15 @@ public:
 #if defined(INFINIOPS_METAX_MCFLASH_ORDERED_DQ)
     if (ordered_) {
 #if defined(INFINIOPS_METAX_MCFLASH_PAIRED_KEYS)
-      if constexpr (PairKeys) {
+      if constexpr (DQMode == DQKernel::Paired) {
         if (dim == 64) ordered_dq::submit_paired<64>(a, scale, at.causal, stream);
         else ordered_dq::submit_paired<128>(a, scale, at.causal, stream);
+      } else
+#endif
+#if defined(INFINIOPS_METAX_MCFLASH_FOLDED_DQ)
+      if constexpr (DQMode == DQKernel::Folded) {
+        if (dim == 64) ordered_dq::submit_folded<64>(a, scale, at.causal, stream);
+        else ordered_dq::submit_folded<128>(a, scale, at.causal, stream);
       } else
 #endif
       {
@@ -532,24 +542,51 @@ void metax_maca_mcflash_attention::publish(sdk::Registry &registry) {
   const auto pair_id = std::string("metax.mcflash.varlen_backward.paired_keys_64_128:") + Backward::hash;
   registry.add_variant<Backward>({pair_id, Backward::hash, ordered_support,
     [](const Context &, const Backward::Args &a, const Backward::Attrs &) {
-      return std::make_unique<TrainingBackwardPlan<true>>(a, a.q.size(2) == 64 || a.q.size(2) == 128);
+      return std::make_unique<TrainingBackwardPlan<DQKernel::Paired>>(a, a.q.size(2) == 64 || a.q.size(2) == 128);
     }, device});
   const auto &preferred_id = pair_id;
 #else
   const auto &preferred_id = ordered_id;
+#endif
+#if defined(INFINIOPS_METAX_MCFLASH_FOLDED_DQ)
+  const auto folded_id = std::string("metax.mcflash.varlen_backward.folded_dq_64_128:") + Backward::hash;
+  registry.add_variant<Backward>({folded_id, Backward::hash,
+    [ordered_support](const Context &ctx, const Backward::Args &a, const Backward::Attrs &at) {
+      if (auto ok = ordered_support(ctx, a, at); !ok) return ok;
+      if (a.q.size(2) != 64 && a.q.size(2) != 128)
+        return Support::No("MetaX folded dQ requires width 64 or 128");
+      return Support::Yes();
+    },
+    [](const Context &, const Backward::Args &a, const Backward::Attrs &) {
+      return std::make_unique<TrainingBackwardPlan<DQKernel::Folded>>(a, true);
+    }, device});
 #endif
   // Snapshot once at registry assembly. Explicit pins bypass automatic
   // selection. Leave capture, D72 and unsupported devices on the baseline.
   const char *prefer = std::getenv("INFINIOPS_PREFER_ORDERED_DQ");
   if (prefer && std::strcmp(prefer, "1") == 0) {
     registry.install_selector<Backward>(device,
-        [policy = Policy{preferred_id}](const sdk::Registry &reg, const Context &ctx,
+        [policy = Policy{preferred_id}
+#if defined(INFINIOPS_METAX_MCFLASH_FOLDED_DQ)
+         , folded = Policy{folded_id}
+#endif
+        ](const sdk::Registry &reg, const Context &ctx,
             const Backward::Args &a, const Backward::Attrs &at, sdk::Use,
             std::optional<bool> capture) -> std::optional<sdk::Plan<Backward>> {
-          if (capture.value_or(false) || a.q.ndim() != 3 ||
-              (a.q.size(2) != 64 && a.q.size(2) != 128) ||
-              !reg.can_prepare<Backward>(ctx, a, at, policy))
+          if (capture.value_or(false) || a.q.ndim() != 3 || a.k.ndim() != 3 || a.v.ndim() != 3 ||
+              (a.q.size(2) != 64 && a.q.size(2) != 128))
             return std::nullopt;
+#if defined(INFINIOPS_METAX_MCFLASH_FOLDED_DQ)
+          // Four lanes help long dense, non-causal MHA. Keep the existing
+          // paired choice for short sequences, GQA and layout permutations.
+          constexpr std::size_t min_folded_length = 1024;
+          if (!at.causal && a.q.size(2) == 64 && a.q.size(0) >= min_folded_length &&
+              a.q.size(0) == a.k.size(0) && a.q.size(1) == a.k.size(1) &&
+              a.q.IsContiguous() && a.k.IsContiguous() && a.v.IsContiguous() &&
+              reg.can_prepare<Backward>(ctx, a, at, folded))
+            return reg.prepare_fixed<Backward>(ctx, a, at, folded);
+#endif
+          if (!reg.can_prepare<Backward>(ctx, a, at, policy)) return std::nullopt;
           return reg.prepare_fixed<Backward>(ctx, a, at, policy);
         });
   }
