@@ -1,8 +1,8 @@
 include("${CMAKE_CURRENT_LIST_DIR}/../common/Runtime.cmake")
 infiniops_resolve_cambricon_cnnl(_headers _cnnl)
 
-# Keep CNNL-only builds available, but do not select the faulty DIRECT
-# algorithm for a known affected request when the repair is unavailable.
+# Default dW does not require cncc. The optional ordered kernel is for
+# deterministic requests only.
 set(_rgb_dw_kernel)
 if(EXISTS "$ENV{NEUWARE_HOME}/bin/cncc" AND
    (NOT DEFINED INFINIOPS_CAMBRICON_BANG_ARCH OR INFINIOPS_CAMBRICON_BANG_ARCH STREQUAL "mtp_592"))
@@ -21,7 +21,7 @@ endif()
 
 infiniops_add_provider_package(NAME cambricon_cnnl_convolution_backward ROOT "${CMAKE_CURRENT_LIST_DIR}"
   REQUIRES_CONTRACTS spatial/convolution_backward SOURCES convolution_backward.cc LANGUAGES CXX
-  PRIVATE_HEADERS rgb_dw.h rgb_dw.mlu
+  PRIVATE_HEADERS rgb_dw.h rgb_dw.mlu ../common/workspace.h ../gemm/submission.h ../copy/submission.h
   INCLUDE_DIRS "${_headers}" LINK_LIBRARIES ${_rgb_dw_kernel} InfiniRT::BackendRuntime "${_cnnl}")
 if(_rgb_dw_kernel)
   target_compile_definitions(infiniops_package_cambricon_cnnl_convolution_backward PRIVATE
