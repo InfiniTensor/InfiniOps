@@ -43,6 +43,24 @@ float unpack(Word value) {
   return x;
 }
 
+void check_misses(Device device) {
+  Queue queue;
+  Context ctx(device);
+  ctx.stream = queue.value;
+  const auto &r = sdk::global_registry();
+  Buffer x(4096), w(4096), b(4096), y(4096);
+  for (auto type : {DataType::kFloat32, DataType::kFloat16, bf16}) {
+    Tensor input(x.data, {8, 32}, type, device), out(y.data, {8, 32}, type, device);
+    Tensor nn(w.data, {32, 32}, type, device), nt(w.data, {32, 32}, type, device, {1, 32});
+    Tensor scalar(b.data, {1}, type, device), bias(b.data, {32}, type, device);
+    require(!r.can_prepare<Op>(ctx, {bias, input, nn, out}, {}), "small NN");
+    require(!r.can_prepare<Op>(ctx, {scalar, input, nt, out}, {}), "small scalar");
+    require(!r.can_prepare<Op>(ctx, {bias, input, nt, out}, {2, 1}), "small nonunit");
+    if (type != bf16)
+      require(!r.can_prepare<Op>(ctx, {bias, input, nt, out}, {}), "small non-BF16");
+  }
+}
+
 void exercise(Device device, std::size_t m, std::size_t k, std::size_t n, bool bench, bool row_bias = false) {
   std::cout << "shape " << m << ' ' << k << ' ' << n << std::endl;
   Queue first, second;
@@ -87,6 +105,14 @@ void exercise(Device device, std::size_t m, std::size_t k, std::size_t n, bool b
   require(plan.provider_id() == fused.provider_id, "unexpected provider");
   require(!plan.capture_safe() && !plan.run_if_supported(none, a, {}), "queue or capture");
   require(!plan.run_if_supported(ctx, {a.bias, pitched, a.other, a.out}, {}), "rebound pitch");
+  auto odd = Tensor(static_cast<char *>(b.data) + 1, a.bias.shape(), bf16, device);
+  require(!r.can_prepare<Op>(ctx, {odd, a.input, a.other, a.out}, {}), "odd bias address");
+  require(!plan.run_if_supported(ctx, {odd, a.input, a.other, a.out}, {}), "odd bias rebind");
+  require(!std::getenv("CAMBRICON_TF32_OVERRIDE"), "start with TF32 override unset");
+  require(!setenv("CAMBRICON_TF32_OVERRIDE", "1", 1), "set TF32");
+  require(!r.can_prepare<Op>(ctx, a, {}) && !plan.run_if_supported(ctx, a, {}), "forced TF32");
+  require(!unsetenv("CAMBRICON_TF32_OVERRIDE"), "reset TF32");
+  require(plan.workspace_size_in_bytes() <= 2 * m * n, "oversized scratch");
   auto gemm = r.prepare<Gemm>(ctx, {a.input, a.other, output(p, 0)}, {});
   cambricon::cnnl::PointwiseKernel<Add> add(ctx, {output(p, 0), a.bias, output(z, 0)},
                                            CNNL_OP_TENSOR_ADD, 1.f);
@@ -267,6 +293,7 @@ int main(int argc, char **) try {
   std::cout << "logical0=" << prop.name << " uuid=" << uuid << std::endl;
   infini::rt::set_runtime_device_type(Device::Type::kCambricon);
   const Device device(Device::Type::kCambricon, 0);
+  check_misses(device);
   for (auto m : {255, 256, 257})
     exercise(device, m, 1152, 3456, argc > 1);
   exercise(device, 577, 1024, 4096, argc > 1);

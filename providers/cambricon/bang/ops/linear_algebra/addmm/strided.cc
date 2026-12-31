@@ -23,4 +23,6 @@ struct Native final : MatrixProduct<contracts::Addmm> {
 };
 } // namespace
 #endif
-INFINIOPS_IMPLEMENTATION(DOMAIN, Native)
+// Keep this scalar kernel explicitly selectable. An optional Addmm
+// primary must not enable it as a fallback for unrelated bindings.
+INFINIOPS_IMPLEMENTATION(VARIANT, Native)

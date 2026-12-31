@@ -159,7 +159,7 @@ struct CambriconCnnlGemmBias {
 void CambriconCnnlGemmBias::publish(sdk::Registry &registry) {
   // A domain alone cannot participate when no primary exists.
   // Let the assembly resolve this opt-in primary without overriding
-  // pinned policies. Retain the existing bounded BANG extension.
+  // pinned policies. The scalar BANG implementation is explicit.
   registry.add_primary<Op>(sdk::Registry::limit_bindings<Op>({
       "cambricon.cnnl.addmm.bias", Op::hash, supports,
       [](const Context &ctx, const Op::Args &a, const Op::Attrs &) {
