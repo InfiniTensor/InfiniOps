@@ -1,4 +1,4 @@
-add_library(infiniops_core OBJECT runtime.cc)
+add_library(infiniops_core OBJECT runtime.cc aten_audit.cc)
 target_link_libraries(infiniops_core PRIVATE infiniops_build_settings)
 set_target_properties(infiniops_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(NOT MSVC)

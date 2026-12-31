@@ -242,6 +242,9 @@ def _typed_body(key, c, binding, targets, excluded, device, version, profiles=()
         # shape change is a metadata-only view, with no temporary storage.
         params["input"] = ("(args.input.shape() == args.out.shape() ? view(args.input) : "
                            "view(args.input).view(out.sizes()))")
+    audited = key == "linear_algebra/addmm"
+    if audited:
+        params.update({x: x for x in inputs})
     args = ", ".join(params[x] for x in binding["arguments"].split())
     guards = []
     if excluded:
@@ -290,7 +293,19 @@ def _typed_body(key, c, binding, targets, excluded, device, version, profiles=()
     for out in outputs:
         lines.append(f"    auto {out} = view(args.{out});")
     calls = [f"at::_ops::{name}::call({args});" for _, _, _, name in targets]
-    if len(calls) == 1:
+    if audited:
+        (_, symbol, overload, _), = targets
+        # Materialize all borrowed views before publishing the dispatcher
+        # identity. The contract already checked every device against ctx.
+        for x in inputs:
+            lines.append(f"    auto {x} = view(args.{x});")
+        tensors = [x for x in binding["arguments"].split() if x in inputs or x in outputs]
+        identities = ", ".join(f"{x}.unsafeGetTensorImpl()" for x in tensors)
+        lines.extend(["    {", f"      const void *impls[] = {{{identities}}};",
+                      f'      detail::AtenCallScope scope({{C::key, "aten::{symbol}", "{overload}",',
+                      f"          static_cast<int>(out.device().type()), out.device().index(), impls, {len(tensors)}}});",
+                      f"      {calls[0]}", "    }"])
+    elif len(calls) == 1:
         lines.append(f"    {calls[0]}")
     elif key == "arithmetic/compare_int64_scalar":
         lines.extend(["    if (attrs.less_than)", f"      {calls[0]}",
@@ -343,6 +358,8 @@ def _generate_typed(ctx, ops, restrictions, skipped):
             domains = ctx.metadata.get("tested_domains", {}).get(key, {})
             cls, body = _typed_body(key, c, binding, targets, excluded, ctx.device, version, allowed, domains)
             bodies.append(body)
+            if key == "linear_algebra/addmm":
+                includes.add('#include "../../../../src/aten_call_scope.h"')
             entries.append(key)
             includes.update(f"#include <ATen/ops/{a[0]}>" for a in targets)
             includes.add(f"#include <infini/ops/contracts/{key.split('/')[-1]}.h>")
