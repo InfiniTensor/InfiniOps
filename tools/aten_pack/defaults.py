@@ -47,20 +47,12 @@ def _previous(rows, device):
 
 def _joint(lines, device, library):
     current = defaultdict(list)
-
-    def observe():
-        for line in lines:
-            if line.lstrip().startswith("{"):
-                row = json.loads(line)
-                if row.get("record") == "run_manifest" and device != "cpu" and not row.get("explicit_stream"):
-                    raise ValueError("expected explicit device stream")
-                if "case" in row:
-                    current[row["case"].split("/", 1)[0]].append(row)
-            yield line
-
     # Exhaust the validator, including its checks on other providers and the summary.
-    for _ in joint_log(observe(), device, library):
-        pass
+    for line in joint_log(lines, device, library):
+        if line.lstrip().startswith("{"):
+            row = json.loads(line)
+            if "case" in row:
+                current[row["case"].split("/", 1)[0]].append(row)
     return current
 
 

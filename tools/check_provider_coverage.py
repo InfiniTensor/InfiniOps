@@ -18,7 +18,7 @@ def observations(device, logs):
             row = json.loads(line)
             kind = row.get("record")
             if kind == "run_manifest":
-                if pending is not None or not row.get("explicit_stream"):
+                if pending is not None or row.get("explicit_stream") is not True:
                     raise ValueError(f"{path}: incomplete run or implicit stream")
                 pending = []
             elif kind == "run_summary":

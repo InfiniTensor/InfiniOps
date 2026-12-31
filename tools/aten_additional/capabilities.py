@@ -34,7 +34,7 @@ def mutation_profile(pack, log, library):
             continue
         row = json.loads(line)
         if row.get("record") == "run_manifest":
-            explicit = row.get("explicit_stream", False)
+            explicit = row.get("explicit_stream") is True
         key = row.get("case")
         if key not in tests:
             continue

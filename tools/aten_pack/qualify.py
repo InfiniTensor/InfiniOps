@@ -103,6 +103,11 @@ def _valid_timing(data):
         type(v) in (float, int) and math.isfinite(v) and v > 0 for v in data)
 
 
+def _require_device_stream(manifest, device):
+    if device != "cpu" and manifest.get("explicit_stream") is not True:
+        raise ValueError("expected explicit device stream")
+
+
 def joint_log(lines, device, library, *, screen=False):
     """Validate a complete runner transcript, preserving all rows for downstream checks.
 
@@ -133,6 +138,7 @@ def joint_log(lines, device, library, *, screen=False):
         if row.get("record") == "run_manifest":
             if manifest is not None or not row.get("required_selected"):
                 raise ValueError("expected one nonempty joint run")
+            _require_device_stream(row, device)
             manifest = row
             for item in row["required_selected"]:
                 required[item["case"]] = item["case_hash"]
@@ -216,6 +222,7 @@ def evaluate(package, log, device, library, sdk, nested=None, *, additional=(), 
                         raise ValueError("ambiguous runtime identity")
                     identity = json.loads(line.split(" ", 1)[1])
                     runs.append(identity)
+                    yield ""
                     continue
                 if not line.lstrip().startswith("{"):
                     yield line
@@ -224,24 +231,25 @@ def evaluate(package, log, device, library, sdk, nested=None, *, additional=(), 
                 if row.get("record") in ("warning", "diagnostic"):
                     yield line
                 elif row.get("record") == "run_manifest":
-                    if not identity or (device != "cpu" and not row.get("explicit_stream")):
-                        raise ValueError("missing runtime verification or explicit stream")
+                    if not identity:
+                        raise ValueError("missing runtime verification")
                     if any(type(item.get("public_required")) is not bool for item in row["required_selected"]):
                         raise ValueError("missing public coverage declaration")
                     started = True
-                    if len(runs) == 1:
-                        yield line
+                    yield line if len(runs) == 1 else ""
                 elif row.get("record") == "run_summary":
                     if "public_invocations" not in row:
                         raise ValueError("missing public coverage summary")
+                    yield ""
                 elif "case" in row:
                     if row["build_expected_sdk"].get("runner_sha256") != identity.get("runner"):
                         raise ValueError("loaded runner differs from linked client")
                     if screen and row["status"] in ("fail", "not_qualified"):
                         findings.append({k: row.get(k) for k in ("case", "entry", "provider", "phase",
                                                                   "status", "reason_code", "reason")})
-                    if row["provider"] in ("", "policy_default", "aten." + row["case"].split("/")[0]):
-                        yield line
+                    # Filtered providers still delimit adjacent diagnostic messages.
+                    selected = row["provider"] in ("", "policy_default", "aten." + row["case"].split("/")[0])
+                    yield line if selected else ""
             identity["transcript"], ref = retain(lines, archive)
             transcripts.append(ref)
 
@@ -302,8 +310,10 @@ def _observations(package, log, device, library, sdk, nested=None):
         if row.get("record") in ("warning", "diagnostic"):
             diagnostics.append(diagnostic(line))
             continue
+        diagnostics.append(None)
         if row.get("record") == "run_manifest":
-            if run or (device != "cpu" and not row.get("explicit_stream")):
+            _require_device_stream(row, device)
+            if run:
                 raise ValueError("expected one run and an explicit device stream")
             run = True
             continue

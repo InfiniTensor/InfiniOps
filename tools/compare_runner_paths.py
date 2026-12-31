@@ -22,7 +22,7 @@ def paired(log):
             continue
         if row.get("status") != "pass":
             continue
-        if not manifest or (row["device"] != "cpu" and not manifest["explicit_stream"]):
+        if not manifest or (row["device"] != "cpu" and manifest.get("explicit_stream") is not True):
             raise ValueError("missing session or explicit device stream")
         target = (row["device"], row["device_index"], row["build_expected_sdk"]["sha256"])
         if identity is None:
