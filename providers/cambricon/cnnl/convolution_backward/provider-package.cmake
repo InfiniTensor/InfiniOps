@@ -1,8 +1,8 @@
 include("${CMAKE_CURRENT_LIST_DIR}/../common/Runtime.cmake")
 infiniops_resolve_cambricon_cnnl(_headers _cnnl)
 
-# Keep CNNL-only builds available, but do not select the faulty DIRECT
-# algorithm for a known affected request when the repair is unavailable.
+# Default dW does not require cncc. The optional ordered kernel is for
+# deterministic requests only.
 set(_rgb_dw_kernel)
 if(EXISTS "$ENV{NEUWARE_HOME}/bin/cncc" AND
    (NOT DEFINED INFINIOPS_CAMBRICON_BANG_ARCH OR INFINIOPS_CAMBRICON_BANG_ARCH STREQUAL "mtp_592"))

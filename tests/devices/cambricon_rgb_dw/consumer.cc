@@ -172,6 +172,63 @@ void deterministic_rgb(int rows, int cols, bool bias) {
   std::cout << "PASS ordered deterministic " << rows << "x" << cols << " db=" << bias << std::endl;
 }
 
+// A valid convolution can consume only part of the last input row or
+// column. Include a batch-dependent term so a channel/batch swap is visible.
+void verify_geometry(int batch, int height, int width, int stride, int padding) {
+  constexpr int channels = 1024, kernel = 14;
+  const int rows = (height + 2 * padding - kernel) / stride + 1;
+  const int cols = (width + 2 * padding - kernel) / stride + 1;
+  const int positions = rows * cols;
+  Storage x(batch * 3 * height * width, 1), dy(batch * channels * positions, 1),
+          weight(channels * taps, 1), dw(channels * taps, 1), db(channels, 1);
+  for (int i = 0; i < batch * 3 * height * width; ++i)
+    x[i] = float((37 * i + i / 101) % 83 - 41);
+  std::fill_n(&dy[0], batch * channels * positions, 0.f);
+  std::fill_n(&dw[0], channels * taps, 0.f);
+  std::fill_n(&db[0], channels, 0.f);
+  for (int n = 0; n < batch; ++n) {
+    for (int o = 0; o < channels; ++o) {
+      const int p = (17 * o + n) % positions;
+      const float g = n == 0 ? -2.f : 1.f;
+      dy[(n * channels + o) * positions + p] = g;
+      db[o] += g;
+      for (int t = 0; t < taps; ++t) {
+        const int y = p / cols * stride + t / kernel % kernel - padding;
+        const int z = p % cols * stride + t % kernel - padding;
+        if (y < 0 || y >= height || z < 0 || z >= width) continue;
+        const int plane = 3 * n + t / (kernel * kernel);
+        dw[o * taps + t] += g * x[(plane * height + y) * width + z];
+      }
+    }
+  }
+  for (auto *s : {&x, &dy, &weight}) s->upload();
+  const Tensor::Shape filter{channels, 3, kernel, kernel};
+  const Op::Args args{dy.view({size_t(batch), channels, size_t(rows), size_t(cols)}),
+                      x.view({size_t(batch), 3, size_t(height), size_t(width)}),
+                      weight.view(filter), {}, dw.view(filter), db.view({channels})};
+  const Op::Attrs attrs{{stride, stride}, {padding, padding}, {1, 1}, 1, false};
+  Queue q;
+  Context ctx(device);
+  ctx.stream = q.value;
+  auto plan = sdk::global_registry().prepare<Op>(ctx, args, attrs);
+  Buffer scratch(plan.workspace_size_in_bytes());
+  ctx.workspace = scratch.data;
+  ctx.workspace_size_in_bytes = scratch.bytes;
+  for (unsigned char fill : {0, 0x5a, 0xff}) {
+    std::vector<unsigned char> poison(scratch.bytes, fill);
+    scratch.put(poison);
+    for (auto *s : {&dw, &db}) {
+      std::vector<float> empty(s->host.size(), guard);
+      s->buffer.put(empty);
+    }
+    plan.run(ctx, args);
+    check(cnrtQueueSync(q.value));
+    for (auto *s : {&x, &dy, &weight, &dw, &db}) s->verify("patch gradient");
+  }
+  std::cout << "PASS batch=" << batch << " image=" << height << "x" << width
+            << " stride=" << stride << " padding=" << padding << std::endl;
+}
+
 void exercise(int rows, int cols, int channels, bool bias) {
   Queue first, second;
   Context ctx(device);
@@ -247,6 +304,13 @@ int main() try {
   use_isolated_card();
   infini::rt::set_runtime_device_type(Device::Type::kCambricon);
   int failures = 0;
+  verify_geometry(1, 336, 337, 14, 0);
+  verify_geometry(2, 336, 336, 14, 0);
+  verify_geometry(2, 337, 339, 14, 0);
+  verify_geometry(1, 313, 313, 13, 0);
+  verify_geometry(2, 334, 334, 14, 1);
+  verify_geometry(1, 173, 173, 7, 1);
+  verify_geometry(2, 359, 359, 15, 0);
   for (bool bias : {false, true}) {
     for (int rows : {32, 31, 3}) {
       try {

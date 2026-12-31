@@ -8,7 +8,8 @@
 #include "rgb_dw.h"
 
 #include <algorithm>
-#include <array>
+#include <initializer_list>
+#include <optional>
 #include <climits>
 #include <cstdint>
 #include <cstdlib>
@@ -243,6 +244,21 @@ public:
       if (!args.grad_input) weight_bytes_ = 0;
       if (!args.grad_input && !args.grad_bias && args.input.size(0) == 1) grad_out_bytes_ = 0;
     }
+    if (!product_ && args.grad_weight) {
+      // DIRECT with OHWI output also depends on prior scratch contents
+      // for overlapping or padded filters. Ask CNNL for HWCN directly
+      // and transpose to OIHW ourselves. Preserve the separate grouped
+      // depthwise path, and never reinterpret the weights used by dX.
+      const auto &w = args.weight;
+      if (attrs.groups == 1) {
+        filter_out_ = descriptor(CNNL_LAYOUT_HWCN,
+            {int(w.size(2)), int(w.size(3)), int(w.size(1)), int(w.size(0))});
+        filter_transpose_ = transpose_descriptor({3, 2, 0, 1});
+      } else {
+        filter_out_ = nhwc_descriptor(w);
+        filter_transpose_ = transpose_descriptor({0, 3, 1, 2});
+      }
+    }
     init_convolution(attrs);
     init_reduce(args);
     query_workspace(args);
@@ -255,6 +271,8 @@ public:
 
   void execute(const Context &ctx, const Contract::Args &args, const Contract::Attrs &) override {
     check_backward_workspace(ctx, workspace_size_in_bytes(), args);
+    if (product_ && !fp32_allowed())
+      throw std::invalid_argument("patch dW requires full FP32");
     auto queue = static_cast<cnrtQueue_t>(ctx.stream);
     check(cnnlSetQueue(handle_.get(), queue), "set queue");
     QueueDrain drain{queue};
@@ -270,8 +288,6 @@ public:
     if (!product_) cursor += weight_bytes_;
     auto *scratch = cursor;
 
-    if (product_ && !fp32_allowed())
-      throw std::invalid_argument("patch dW requires full FP32");
     if (grad_out_bytes_)
       transpose(to_nhwc_.get(), grad_out_, args.grad_out.data(), grad_out_nhwc_, grad_out, scratch);
     if (args.grad_input) {
@@ -303,8 +319,8 @@ public:
       transpose(to_nhwc_.get(), input_, args.input.data(), input_nhwc_, input, scratch);
       check(cnnlConvolutionBackwardFilter(handle_.get(), nullptr, input_nhwc_.get(), input,
               grad_out_nhwc_.get(), grad_out, convolution_.get(), CNNL_CONVOLUTION_BWD_FILTER_ALGO_DIRECT,
-              scratch, scratch_bytes_, nullptr, weight_ohwi_.get(), grad_weight), "dw");
-      transpose(to_nchw_.get(), weight_ohwi_, grad_weight, weight_,
+              scratch, scratch_bytes_, nullptr, filter_out_.get(), grad_weight), "dw");
+      transpose(filter_transpose_.get(), filter_out_, grad_weight, weight_,
                 const_cast<void *>(args.grad_weight->data()), scratch);
     }
     if (args.grad_bias)
@@ -360,7 +376,8 @@ private:
     }
     if (!product_ && args.grad_weight) {
       update(cnnlGetTransposeWorkspaceSize(handle_.get(), input_.get(), to_nhwc_.get(), &bytes), "x pack");
-      update(cnnlGetTransposeWorkspaceSize(handle_.get(), weight_ohwi_.get(), to_nchw_.get(), &bytes), "w unpack");
+      update(cnnlGetTransposeWorkspaceSize(handle_.get(), filter_out_.get(),
+              filter_transpose_.get(), &bytes), "w unpack");
     }
     if (args.grad_input)
       update(cnnlGetConvolutionBackwardDataWorkspaceSize(handle_.get(), weight_ohwi_.get(),
@@ -375,7 +392,7 @@ private:
       scratch_bytes_ = std::max(scratch_bytes_, product_->gemm.workspace_size_in_bytes());
     } else if (args.grad_weight)
       update(cnnlGetConvolutionBackwardFilterWorkspaceSize(handle_.get(), input_nhwc_.get(),
-              grad_out_nhwc_.get(), weight_ohwi_.get(), convolution_.get(),
+              grad_out_nhwc_.get(), filter_out_.get(), convolution_.get(),
               CNNL_CONVOLUTION_BWD_FILTER_ALGO_DIRECT, &bytes), "dw workspace");
     if (args.grad_bias)
       update(cnnlGetReduceOpWorkspaceSize_v2(handle_.get(), reduce_input_.get(), reduce_output_.get(),
@@ -390,7 +407,8 @@ private:
 
   cambricon::cnnl::Handle handle_;
   Descriptor input_, weight_, grad_out_, input_nhwc_, weight_ohwi_, grad_out_nhwc_;
-  Descriptor reduce_input_, reduce_output_;
+  Descriptor reduce_input_, reduce_output_, filter_out_;
+  Transpose filter_transpose_;
   Transpose to_nhwc_, to_nchw_;
   Convolution convolution_;
   Reduce reduce_;
@@ -424,8 +442,7 @@ Support qualify(const Context &ctx, const Contract::Args &args, const Contract::
     for (auto value : *parameter)
       if (value < 0 || value > INT_MAX)
         return Support::No("CNNL convolution parameter outside int32 range");
-  // Only the ordered RGB kernel owns each output for its full reduction.
-  // CNNL's backward filter selection does not certify reproducibility.
+  // Neither the matrix product nor CNNL backward certifies reproducibility.
 #ifdef INFINIOPS_CAMBRICON_RGB_DW
   if (attrs.deterministic && !use_ordered_rgb(args, attrs))
     return Support::No("deterministic backward requires the ordered RGB kernel");
