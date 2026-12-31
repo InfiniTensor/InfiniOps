@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <type_traits>
 #include <vector>
 
 #include "base/moe_fused_dense.h"
@@ -12,9 +13,38 @@
 #include "dispatcher.h"
 #include "native/cuda/device_buffer.h"
 #include "native/cuda/ops/moe_fused_dense/kernel.cuh"
+#include "native/cuda/ops/silu_and_mul/kernel.cuh"
 #include "native/cuda/runtime_utils.h"
 
 namespace infini::ops {
+
+namespace moe_detail {
+
+template <typename Backend, typename = void>
+struct HasCuinferGroupedGemm : std::false_type {};
+
+template <typename Backend>
+struct HasCuinferGroupedGemm<
+    Backend, std::void_t<decltype(Backend::kHasCuinferGroupedGemm)>>
+    : std::bool_constant<Backend::kHasCuinferGroupedGemm> {};
+
+template <typename Backend>
+bool TryCuinferGroupedGemm(void* stream, int out_features, int rows,
+                           int in_features, const void* a, const void* b,
+                           void* c, float beta,
+                           const std::vector<int>& expert_counts,
+                           const void* device_counts = nullptr,
+                           bool decode = false) {
+  if constexpr (HasCuinferGroupedGemm<Backend>::value) {
+    return Backend::TryCuinferGroupedGemm(
+        stream, out_features, rows, in_features, a,
+        const_cast<void*>(b), c, beta, expert_counts, device_counts, decode);
+  } else {
+    return false;
+  }
+}
+
+}  // namespace moe_detail
 
 // MoE fused-dense reference for CUDA-like backends without a
 // grouped GEMM (e.g. Metax): sorted tokens are packed into
@@ -81,12 +111,22 @@ class CudaMoeFusedDense : public MoeFusedDense {
     std::size_t bytes = 0;
     bytes += AlignUp((num_experts() + 1) * sizeof(int));
     bytes += AlignUp((num_experts() + 1) * sizeof(int));
+    bytes += AlignUp(num_tokens * topk * sizeof(int));
     bytes += AlignUp(pairs * sizeof(int));
     bytes += AlignUp(max_num_tokens_padded * hidden_size * dtype_size);
     bytes +=
         AlignUp(max_num_tokens_padded * intermediate_size * 2 * dtype_size);
     bytes += AlignUp(max_num_tokens_padded * intermediate_size * dtype_size);
     bytes += AlignUp(max_num_tokens_padded * hidden_size * dtype_size);
+    // cuinfer's W16A16 grouped GEMM consumes compact expert buckets without
+    // the block padding used by moe_align_block_size. Keep compact scratch
+    // buffers alongside the padded fallback buffers.
+    bytes += AlignUp((num_experts() + 1) * sizeof(int));
+    bytes += AlignUp((num_experts() + 1) * sizeof(int));
+    bytes += AlignUp(num_tokens * topk * hidden_size * dtype_size);
+    bytes += AlignUp(num_tokens * topk * intermediate_size * 2 * dtype_size);
+    bytes += AlignUp(num_tokens * topk * intermediate_size * dtype_size);
+    bytes += AlignUp(num_tokens * topk * hidden_size * dtype_size);
     return bytes;
   }
 
@@ -145,6 +185,21 @@ class CudaMoeFusedDense : public MoeFusedDense {
     void* expert_out =
         AdvanceBytes(ptr, static_cast<std::size_t>(num_tokens_padded) *
                               hidden_size * dtype_size);
+    int* compact_counts = Advance<int>(ptr, num_experts + 1);
+    int* compact_offsets = Advance<int>(ptr, num_experts + 1);
+    int* compact_permutation = Advance<int>(ptr, pairs);
+    void* compact_hidden =
+        AdvanceBytes(ptr, static_cast<std::size_t>(pairs) * hidden_size *
+                              dtype_size);
+    void* compact_gate_up =
+        AdvanceBytes(ptr, static_cast<std::size_t>(pairs) * intermediate_size *
+                              2 * dtype_size);
+    void* compact_activated =
+        AdvanceBytes(ptr, static_cast<std::size_t>(pairs) * intermediate_size *
+                              dtype_size);
+    void* compact_expert_out =
+        AdvanceBytes(ptr, static_cast<std::size_t>(pairs) * hidden_size *
+                              dtype_size);
 
     auto& blas_handle = GetHandle();
     CheckBlas(Backend::BlasSetStream(blas_handle, stream));
@@ -152,8 +207,10 @@ class CudaMoeFusedDense : public MoeFusedDense {
     const bool has_bias1 = bias1.has_value();
     const bool has_bias2 = bias2.has_value();
 
-    // This backend launches GEMMs on the host. Wait only for the caller's
-    // stream when reading the active row count and the expert offsets.
+    // CoreX's decode GEMMEx path consumes device-side route counts. Keep the
+    // decode setup on device and only read the scalar padded row count needed
+    // to locate the aligned dispatch buckets.
+    const bool decode_shape = num_tokens <= 32;
     int active_rows = 0;
     ReadBack(&active_rows, num_tokens_post_padded.data(), 1, stream);
     moe_detail::Require(active_rows >= 0 && active_rows <= num_tokens_padded &&
@@ -165,34 +222,89 @@ class CudaMoeFusedDense : public MoeFusedDense {
     }
     const int blocks = active_rows / block_size_i;
     moe_detail::Require(static_cast<size_t>(blocks) <= expert_ids.numel());
-    Check(Backend::MemsetAsync(output_permutation, 0xFF, pairs * sizeof(int),
-                               stream));
-    Check(Backend::MemsetAsync(counts, 0, (num_experts + 1) * sizeof(int),
-                               stream));
-    moe_fused_dense_detail::CountAlignedExpertsKernel<Backend::kDeviceType>
-        <<<(blocks - 1) / 256 + 1, 256, 0, stream>>>(
-            reinterpret_cast<const int*>(expert_ids.data()), active_rows,
-            counts, num_experts, block_size_i);
+    std::vector<int> host_offsets(num_experts + 1, 0);
+    std::vector<int> host_padded_counts(num_experts, 0);
+    std::vector<int> host_compact_offsets(num_experts + 1, 0);
+    std::vector<int> host_counts(num_experts, 0);
+
+    Check(Backend::MemsetAsync(compact_permutation, 0xFF,
+                               pairs * sizeof(int), stream));
+    Check(Backend::MemsetAsync(compact_counts, 0,
+                               (num_experts + 1) * sizeof(int), stream));
+    moe_fused_dense_detail::CountRoutesKernel<Backend::kDeviceType>
+        <<<(pairs - 1) / 256 + 1, 256, 0, stream>>>(
+            reinterpret_cast<const int*>(ids.data()), pairs, compact_counts,
+            num_experts);
     moe_fused_dense_detail::ExclusivePrefixCountsKernel<Backend::kDeviceType>
-        <<<1, 1, 0, stream>>>(counts, offsets, num_experts);
+        <<<1, 1, 0, stream>>>(compact_counts, compact_offsets, num_experts);
 
-    DispatchFunc<List<DataType::kFloat16, DataType::kBFloat16>>(
-        {static_cast<int64_t>(hidden_states.dtype())},
-        [&](auto type_tag) {
-          using T = TypeMapType<Backend::kDeviceType, ListGet<0>(type_tag)>;
-          moe_fused_dense_detail::PackHiddenAlignedKernel<Backend::kDeviceType,
-                                                          T>
-              <<<active_rows, 256, 0, stream>>>(
-                  reinterpret_cast<const T*>(hidden_states.data()),
-                  reinterpret_cast<const int*>(sorted_token_ids.data()),
-                  output_permutation, reinterpret_cast<T*>(packed_hidden),
-                  pairs, topk, hidden_size, active_rows);
-        },
-        "CudaMoeFusedDense::PackHiddenAligned");
-
-    std::vector<int> host_offsets(num_experts + 1);
-    ReadBack(host_offsets.data(), offsets, host_offsets.size(), stream);
-    moe_detail::Require(host_offsets.back() == active_rows);
+    if (decode_shape) {
+      // Build the aligned offsets only as a device-side lookup for the sorted
+      // route rows. No expert counts are copied to the host in this branch.
+      Check(Backend::MemsetAsync(counts, 0,
+                                 (num_experts + 1) * sizeof(int), stream));
+      moe_fused_dense_detail::CountAlignedExpertsKernel<Backend::kDeviceType>
+          <<<(blocks - 1) / 256 + 1, 256, 0, stream>>>(
+              reinterpret_cast<const int*>(expert_ids.data()), active_rows,
+              counts, num_experts, block_size_i);
+      moe_fused_dense_detail::ExclusivePrefixCountsKernel<Backend::kDeviceType>
+          <<<1, 1, 0, stream>>>(counts, offsets, num_experts);
+      DispatchFunc<List<DataType::kFloat16, DataType::kBFloat16>>(
+          {static_cast<int64_t>(hidden_states.dtype())},
+          [&](auto type_tag) {
+            using T = TypeMapType<Backend::kDeviceType, ListGet<0>(type_tag)>;
+            moe_fused_dense_detail::PackHiddenCompactFromSortedKernel<
+                Backend::kDeviceType, T><<<num_experts, 256, 0, stream>>>(
+                reinterpret_cast<const T*>(hidden_states.data()),
+                reinterpret_cast<const int*>(sorted_token_ids.data()),
+                offsets, compact_offsets, compact_counts, compact_permutation,
+                reinterpret_cast<T*>(compact_hidden), pairs, topk, hidden_size);
+          },
+          "CudaMoeFusedDense::PackHiddenCompactFromSorted");
+    } else {
+      Check(Backend::MemsetAsync(output_permutation, 0xFF,
+                                 pairs * sizeof(int), stream));
+      Check(Backend::MemsetAsync(counts, 0,
+                                 (num_experts + 1) * sizeof(int), stream));
+      moe_fused_dense_detail::CountAlignedExpertsKernel<Backend::kDeviceType>
+          <<<(blocks - 1) / 256 + 1, 256, 0, stream>>>(
+              reinterpret_cast<const int*>(expert_ids.data()), active_rows,
+              counts, num_experts, block_size_i);
+      moe_fused_dense_detail::ExclusivePrefixCountsKernel<Backend::kDeviceType>
+          <<<1, 1, 0, stream>>>(counts, offsets, num_experts);
+      DispatchFunc<List<DataType::kFloat16, DataType::kBFloat16>>(
+          {static_cast<int64_t>(hidden_states.dtype())},
+          [&](auto type_tag) {
+            using T = TypeMapType<Backend::kDeviceType, ListGet<0>(type_tag)>;
+            moe_fused_dense_detail::PackHiddenAlignedKernel<
+                Backend::kDeviceType, T><<<active_rows, 256, 0, stream>>>(
+                reinterpret_cast<const T*>(hidden_states.data()),
+                reinterpret_cast<const int*>(sorted_token_ids.data()),
+                output_permutation, reinterpret_cast<T*>(packed_hidden), pairs,
+                topk, hidden_size, active_rows);
+          },
+          "CudaMoeFusedDense::PackHiddenAligned");
+      ReadBack(host_offsets.data(), offsets, host_offsets.size(), stream);
+      moe_detail::Require(host_offsets.back() == active_rows);
+      for (int e = 0; e < num_experts; ++e)
+        host_padded_counts[e] = host_offsets[e + 1] - host_offsets[e];
+      DispatchFunc<List<DataType::kFloat16, DataType::kBFloat16>>(
+          {static_cast<int64_t>(hidden_states.dtype())},
+          [&](auto type_tag) {
+            using T = TypeMapType<Backend::kDeviceType, ListGet<0>(type_tag)>;
+            moe_fused_dense_detail::CompactAlignedRowsKernel<
+                Backend::kDeviceType, T><<<num_experts, 256, 0, stream>>>(
+                reinterpret_cast<const T*>(packed_hidden),
+                reinterpret_cast<const int*>(sorted_token_ids.data()),
+                compact_permutation, reinterpret_cast<T*>(compact_hidden),
+                offsets, compact_offsets, compact_counts, hidden_size, pairs);
+          },
+          "CudaMoeFusedDense::CompactAlignedRows");
+      ReadBack(host_compact_offsets.data(), compact_offsets,
+               host_compact_offsets.size(), stream);
+      for (int e = 0; e < num_experts; ++e)
+        host_counts[e] = host_compact_offsets[e + 1] - host_compact_offsets[e];
+    }
 
     const auto blas_dtype = (hidden_states.dtype() == DataType::kFloat16)
                                 ? Backend::R_16F
@@ -218,7 +330,43 @@ class CudaMoeFusedDense : public MoeFusedDense {
 
     // GEMM1: gate_up (m x 2*I) = w13^T (2*I x H) @ packed_hidden^T.
     // w13 is col-major, dimensions (H, 2*I) -> OP_T with lda = H.
-    {
+    // CoreX exposes a separate GEMMEx implementation for decode. It consumes
+    // device-side route counts and avoids the host synchronization that the
+    // prefill grouped GEMM requires. Small batches are decode in the engine's
+    // fused-MoE path, while prefill has substantially more rows.
+    const bool used_cuinfer_gemm1 =
+        hidden_states.dtype() == DataType::kBFloat16 && !has_bias1 &&
+        moe_detail::TryCuinferGroupedGemm<Backend>(
+            stream, intermediate_size * 2, pairs, hidden_size, w13.data(),
+            compact_hidden, compact_gate_up, 0.0f, host_counts,
+            compact_counts, decode_shape);
+    if (used_cuinfer_gemm1 && decode_shape) {
+      // GEMM2 fallback and the final scatter need host offsets only if the
+      // second CoreX call is unavailable. The successful path remains fully
+      // device-side for the two projection launches.
+      ReadBack(host_compact_offsets.data(), compact_offsets,
+               host_compact_offsets.size(), stream);
+      for (int e = 0; e < num_experts; ++e)
+        host_counts[e] = host_compact_offsets[e + 1] - host_compact_offsets[e];
+    }
+    if (!used_cuinfer_gemm1) {
+      if (decode_shape) {
+        // Keep a safe fallback for CoreX versions without GEMMEx support.
+        ReadBack(host_offsets.data(), offsets, host_offsets.size(), stream);
+        moe_detail::Require(host_offsets.back() == active_rows);
+        DispatchFunc<List<DataType::kFloat16, DataType::kBFloat16>>(
+            {static_cast<int64_t>(hidden_states.dtype())},
+            [&](auto type_tag) {
+              using T = TypeMapType<Backend::kDeviceType, ListGet<0>(type_tag)>;
+              moe_fused_dense_detail::PackHiddenAlignedKernel<
+                  Backend::kDeviceType, T><<<active_rows, 256, 0, stream>>>(
+                  reinterpret_cast<const T*>(hidden_states.data()),
+                  reinterpret_cast<const int*>(sorted_token_ids.data()),
+                  output_permutation, reinterpret_cast<T*>(packed_hidden),
+                  pairs, topk, hidden_size, active_rows);
+            },
+            "CudaMoeFusedDense::PackHiddenAlignedFallback");
+      }
       const float alpha = 1.0f;
       const float beta = has_bias1 ? 1.0f : 0.0f;
       for (int e = 0; e < num_experts; ++e) {
@@ -245,29 +393,51 @@ class CudaMoeFusedDense : public MoeFusedDense {
       }
     }
 
+    const bool compact_path = used_cuinfer_gemm1;
+    const int activation_rows = compact_path ? pairs : active_rows;
+    void* activation_input = compact_path ? compact_gate_up : gate_up;
+    void* activation_output = compact_path ? compact_activated : activated;
     DispatchFunc<List<DataType::kFloat16, DataType::kBFloat16>>(
         {static_cast<int64_t>(hidden_states.dtype())},
         [&](auto type_tag) {
           using T = TypeMapType<Backend::kDeviceType, ListGet<0>(type_tag)>;
-          moe_fused_dense_detail::SwigluKernel<Backend::kDeviceType, T>
-              <<<(active_rows * intermediate_size - 1) / 256 + 1, 256, 0,
-                 stream>>>(reinterpret_cast<const T*>(gate_up),
-                           reinterpret_cast<T*>(activated), active_rows,
-                           intermediate_size);
+          // Reuse the shared SiluAndMul implementation so Iluvatar uses the
+          // same maintained activation kernel as the other CUDA-like backends.
+          SiluAndMulKernel<Backend::kDeviceType, T, 256>
+              <<<(activation_rows * intermediate_size - 1) / 256 + 1, 256, 0,
+                 stream>>>(reinterpret_cast<T*>(activation_output),
+                           reinterpret_cast<const T*>(activation_input),
+                           nullptr, nullptr,
+                           nullptr, nullptr,
+                           static_cast<size_t>(activation_rows) * intermediate_size,
+                           0, intermediate_size, true, true);
         },
         "CudaMoeFusedDense::Swiglu");
 
     // GEMM2: expert_out (m x H) = w2^T (H x I) @ activated^T.
     // w2 is col-major, dimensions (I, H) -> OP_T with lda = I.
-    {
+    const bool used_cuinfer_gemm2 =
+        compact_path && hidden_states.dtype() == DataType::kBFloat16 &&
+        !has_bias2 &&
+        moe_detail::TryCuinferGroupedGemm<Backend>(
+            stream, hidden_size, pairs, intermediate_size, w2.data(),
+            compact_activated, compact_expert_out, 0.0f, host_counts,
+            compact_counts, decode_shape);
+    const void* gemm2_input = compact_path ? compact_activated : activated;
+    void* gemm2_output = compact_path ? compact_expert_out : expert_out;
+    const std::vector<int>& gemm2_offsets =
+        compact_path ? host_compact_offsets : host_offsets;
+    const int* shuffle_permutation =
+        compact_path ? compact_permutation : output_permutation;
+    if (!used_cuinfer_gemm2) {
       const float alpha = 1.0f;
       const float beta = has_bias2 ? 1.0f : 0.0f;
       for (int e = 0; e < num_experts; ++e) {
-        const int m = host_offsets[e + 1] - host_offsets[e];
+        const int m = gemm2_offsets[e + 1] - gemm2_offsets[e];
         if (m <= 0) {
           continue;
         }
-        const int off = host_offsets[e];
+        const int off = gemm2_offsets[e];
         CheckBlas(Backend::BlasGemmStridedBatchedEx(
             blas_handle, Backend::BLAS_OP_T, Backend::BLAS_OP_N, hidden_size, m,
             intermediate_size, &alpha,
@@ -275,10 +445,10 @@ class CudaMoeFusedDense : public MoeFusedDense {
                 static_cast<std::size_t>(e) * hidden_size * intermediate_size *
                     dtype_size,
             blas_dtype, intermediate_size, 0,
-            reinterpret_cast<const std::uint8_t*>(activated) +
+            reinterpret_cast<const std::uint8_t*>(gemm2_input) +
                 static_cast<std::size_t>(off) * intermediate_size * dtype_size,
             blas_dtype, intermediate_size, 0, &beta,
-            reinterpret_cast<std::uint8_t*>(expert_out) +
+            reinterpret_cast<std::uint8_t*>(gemm2_output) +
                 static_cast<std::size_t>(off) * hidden_size * dtype_size,
             blas_dtype, hidden_size, 0, /*batch_count=*/1,
             Backend::BLAS_COMPUTE_32F, Backend::BLAS_GEMM_DEFAULT));
@@ -292,8 +462,8 @@ class CudaMoeFusedDense : public MoeFusedDense {
           moe_fused_dense_detail::ApplyShuffleMulSumKernel<Backend::kDeviceType,
                                                            T>
               <<<num_tokens, std::min(hidden_size, 1024), 0, stream>>>(
-                  reinterpret_cast<const T*>(expert_out),
-                  reinterpret_cast<T*>(output.data()), output_permutation,
+                  reinterpret_cast<const T*>(gemm2_output),
+                  reinterpret_cast<T*>(output.data()), shuffle_permutation,
                   reinterpret_cast<const float*>(weights.data()), num_tokens,
                   topk, hidden_size);
         },

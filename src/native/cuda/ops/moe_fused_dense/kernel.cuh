@@ -24,6 +24,18 @@ __global__ void ExclusivePrefixCountsKernel(const int* counts, int* offsets,
   }
 }
 
+// Computes exact (unpadded) route counts from the flattened top-k expert ids.
+// cuinfer's W16A16 group GEMM expects these compact counts, while the native
+// alignment path below deliberately rounds each expert bucket to a block.
+template <Device::Type kDev>
+__global__ void CountRoutesKernel(const int* topk_ids, int pairs, int* counts,
+                                  int num_experts) {
+  const int pair = blockIdx.x * blockDim.x + threadIdx.x;
+  if (pair >= pairs) return;
+  const int expert = topk_ids[pair];
+  if (expert >= 0 && expert < num_experts) atomicAdd(counts + expert, 1);
+}
+
 // For each aligned block of `block_size` tokens, atomically adds `block_size`
 // to the count of the expert that owns the block. Rows whose expert id is
 // out of range (padding rows) are skipped. `num_tokens_post_padded` is read
@@ -74,6 +86,57 @@ __global__ void PackHiddenAlignedKernel(const T* hidden,
     for (int h = tid; h < hidden_size; h += blockDim.x) {
       packed_hidden[static_cast<size_t>(row) * hidden_size + h] =
           Caster<kDev>::template Cast<T>(0.0f);
+    }
+  }
+}
+
+// Removes alignment padding from expert buckets for cuinfer grouped GEMM.
+// `padded_offsets` indexes the block-aligned buffer and `compact_offsets`
+// indexes the exact route buffer. The valid rows for an expert are emitted
+// first by moe_align_block_size, so no scan or synchronization is needed.
+template <Device::Type kDev, typename T>
+__global__ void CompactAlignedRowsKernel(
+    const T* padded_hidden, const int* sorted_token_ids,
+    int* output_permutation, T* compact_hidden, const int* padded_offsets,
+    const int* compact_offsets, const int* exact_counts, int hidden_size,
+    int pairs) {
+  const int expert = blockIdx.x;
+  const int count = exact_counts[expert];
+  const int src = padded_offsets[expert];
+  const int dst = compact_offsets[expert];
+  for (int index = threadIdx.x; index < count * hidden_size;
+       index += blockDim.x) {
+    const int row = index / hidden_size;
+    const int col = index - row * hidden_size;
+    const int pair = sorted_token_ids[src + row];
+    if (pair < 0 || pair >= pairs) continue;
+    if (col == 0) output_permutation[pair] = dst + row;
+    compact_hidden[static_cast<size_t>(dst + row) * hidden_size + col] =
+        padded_hidden[static_cast<size_t>(src + row) * hidden_size + col];
+  }
+}
+
+// Decode path variant that writes the exact expert buckets directly from the
+// original hidden states. It avoids first materializing the block-aligned
+// buffer and then copying valid rows back into a compact buffer.
+template <Device::Type kDev, typename T>
+__global__ void PackHiddenCompactFromSortedKernel(
+    const T* hidden, const int* sorted_token_ids, const int* padded_offsets,
+    const int* compact_offsets, const int* exact_counts,
+    int* output_permutation, T* compact_hidden, int pairs, int topk,
+    int hidden_size) {
+  const int expert = blockIdx.x;
+  const int count = exact_counts[expert];
+  const int src = padded_offsets[expert];
+  const int dst = compact_offsets[expert];
+  for (int row = 0; row < count; ++row) {
+    const int pair = sorted_token_ids[src + row];
+    if (pair < 0 || pair >= pairs) continue;
+    if (threadIdx.x == 0) output_permutation[pair] = dst + row;
+    const int token = pair / topk;
+    for (int h = threadIdx.x; h < hidden_size; h += blockDim.x) {
+      compact_hidden[static_cast<size_t>(dst + row) * hidden_size + h] =
+          hidden[static_cast<size_t>(token) * hidden_size + h];
     }
   }
 }
