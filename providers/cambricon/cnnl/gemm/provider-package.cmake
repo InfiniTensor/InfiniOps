@@ -3,7 +3,7 @@ infiniops_resolve_cambricon_cnnl(_gemm_cnnl_headers _gemm_cnnl)
 option(INFINIOPS_CAMBRICON_GEMM_FULL_FP32
   "Enable the qualified CNNL FP32-compute, TF32-disabled GEMM policy" OFF)
 option(INFINIOPS_CAMBRICON_GEMM_BIAS
-  "Build the explicit BF16 Addmm bias epilogue (single rounding)" OFF)
+  "Enable the BF16 NT Addmm domain with a single output rounding" OFF)
 set(_gemm_extra_sources)
 set(_gemm_extra_contracts)
 if(INFINIOPS_CAMBRICON_GEMM_BIAS)

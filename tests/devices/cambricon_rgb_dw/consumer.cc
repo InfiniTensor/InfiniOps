@@ -92,6 +92,19 @@ struct Batch {
   }
 };
 
+// This is a standalone consumer. The provider's private build macro is not exported.
+bool expect_missing_kernel() {
+#ifdef EXPECT_CNNL_ONLY
+  cnrtDeviceProp_t prop{};
+  check(cnrtGetDeviceProperties(&prop, 0));
+  int major, minor, patch;
+  cnnlGetLibVersion(&major, &minor, &patch);
+  return major == 2 && minor == 2 && patch == 14 && !std::strcmp(prop.name, "MLU590-M9D");
+#else
+  return false;
+#endif
+}
+
 // Cross a tile boundary when the grid is long enough. Losing the unit at
 // 2^24 before cancellation differs from regrouping the two large terms.
 void deterministic_rgb(int rows, int cols, bool bias) {
@@ -118,7 +131,8 @@ void deterministic_rgb(int rows, int cols, bool bias) {
   check(cnrtGetDeviceProperties(&prop, 0));
   int major, minor, patch;
   cnnlGetLibVersion(&major, &minor, &patch);
-  if (major != 2 || minor != 2 || patch != 14 || std::strcmp(prop.name, "MLU590-M9D")) {
+  if (expect_missing_kernel() || major != 2 || minor != 2 || patch != 14 ||
+      std::strcmp(prop.name, "MLU590-M9D")) {
     require(!registry.can_prepare<Op>(ctx, args, attrs), "uncertified deterministic route");
     return;
   }
@@ -158,6 +172,63 @@ void deterministic_rgb(int rows, int cols, bool bias) {
   std::cout << "PASS ordered deterministic " << rows << "x" << cols << " db=" << bias << std::endl;
 }
 
+// A valid convolution can consume only part of the last input row or
+// column. Include a batch-dependent term so a channel/batch swap is visible.
+void verify_geometry(int batch, int height, int width, int stride, int padding) {
+  constexpr int channels = 1024, kernel = 14;
+  const int rows = (height + 2 * padding - kernel) / stride + 1;
+  const int cols = (width + 2 * padding - kernel) / stride + 1;
+  const int positions = rows * cols;
+  Storage x(batch * 3 * height * width, 1), dy(batch * channels * positions, 1),
+          weight(channels * taps, 1), dw(channels * taps, 1), db(channels, 1);
+  for (int i = 0; i < batch * 3 * height * width; ++i)
+    x[i] = float((37 * i + i / 101) % 83 - 41);
+  std::fill_n(&dy[0], batch * channels * positions, 0.f);
+  std::fill_n(&dw[0], channels * taps, 0.f);
+  std::fill_n(&db[0], channels, 0.f);
+  for (int n = 0; n < batch; ++n) {
+    for (int o = 0; o < channels; ++o) {
+      const int p = (17 * o + n) % positions;
+      const float g = n == 0 ? -2.f : 1.f;
+      dy[(n * channels + o) * positions + p] = g;
+      db[o] += g;
+      for (int t = 0; t < taps; ++t) {
+        const int y = p / cols * stride + t / kernel % kernel - padding;
+        const int z = p % cols * stride + t % kernel - padding;
+        if (y < 0 || y >= height || z < 0 || z >= width) continue;
+        const int plane = 3 * n + t / (kernel * kernel);
+        dw[o * taps + t] += g * x[(plane * height + y) * width + z];
+      }
+    }
+  }
+  for (auto *s : {&x, &dy, &weight}) s->upload();
+  const Tensor::Shape filter{channels, 3, kernel, kernel};
+  const Op::Args args{dy.view({size_t(batch), channels, size_t(rows), size_t(cols)}),
+                      x.view({size_t(batch), 3, size_t(height), size_t(width)}),
+                      weight.view(filter), {}, dw.view(filter), db.view({channels})};
+  const Op::Attrs attrs{{stride, stride}, {padding, padding}, {1, 1}, 1, false};
+  Queue q;
+  Context ctx(device);
+  ctx.stream = q.value;
+  auto plan = sdk::global_registry().prepare<Op>(ctx, args, attrs);
+  Buffer scratch(plan.workspace_size_in_bytes());
+  ctx.workspace = scratch.data;
+  ctx.workspace_size_in_bytes = scratch.bytes;
+  for (unsigned char fill : {0, 0x5a, 0xff}) {
+    std::vector<unsigned char> poison(scratch.bytes, fill);
+    scratch.put(poison);
+    for (auto *s : {&dw, &db}) {
+      std::vector<float> empty(s->host.size(), guard);
+      s->buffer.put(empty);
+    }
+    plan.run(ctx, args);
+    check(cnrtQueueSync(q.value));
+    for (auto *s : {&x, &dy, &weight, &dw, &db}) s->verify("patch gradient");
+  }
+  std::cout << "PASS batch=" << batch << " image=" << height << "x" << width
+            << " stride=" << stride << " padding=" << padding << std::endl;
+}
+
 void exercise(int rows, int cols, int channels, bool bias) {
   Queue first, second;
   Context ctx(device);
@@ -177,6 +248,25 @@ void exercise(int rows, int cols, int channels, bool bias) {
   auto bad = args;
   bad.grad_weight.emplace(args.weight);
   require(!plan.run_if_supported(ctx, bad, attrs), "dW aliases weight");
+  // Use a real allocation large enough even on a regressed build.
+  Buffer shared(std::max(scratch.bytes, a.dw.buffer.bytes) + 256);
+  auto reject = [&](void *ptr, std::size_t bytes, const Op::Args &live) {
+    Context invalid = ctx;
+    invalid.workspace = ptr;
+    invalid.workspace_size_in_bytes = bytes;
+    try {
+      plan.run(invalid, live);
+    } catch (const std::invalid_argument &) {
+      return;
+    }
+    throw std::runtime_error("invalid workspace accepted");
+  };
+  reject(shared.data, scratch.bytes - 1, args);
+  reject(static_cast<char *>(shared.data) + 1, scratch.bytes, args);
+  auto rebound = args;
+  rebound.grad_weight.emplace(shared.data, args.weight.shape(), DataType::kFloat32, device);
+  reject(shared.data, scratch.bytes, rebound);
+  reject(static_cast<char *>(shared.data) + 256, scratch.bytes, rebound);
   if (bias) {
     auto overlap = args;
     overlap.grad_bias.emplace(a.dw.view({size_t(channels)}));
@@ -185,7 +275,19 @@ void exercise(int rows, int cols, int channels, bool bias) {
   plan.run(ctx, args);
   check(cnrtQueueSync(first.value));
   a.verify(bias);
-  // Change the scratch pattern as well as the queue and tensor addresses.
+  // Change only workspace contents. Do not also rebind the inputs or stream.
+  std::fill(poison.begin(), poison.end(), 0x3f);
+  scratch.put(poison);
+  std::fill(a.dw.host.begin(), a.dw.host.end(), guard);
+  a.dw.upload();
+  if (bias) {
+    std::fill(a.db.host.begin(), a.db.host.end(), guard);
+    a.db.upload();
+  }
+  plan.run(ctx, args);
+  check(cnrtQueueSync(first.value));
+  a.verify(bias);
+  // Also rebind the queue and tensor addresses.
   std::fill(poison.begin(), poison.end(), 0x3f);
   scratch.put(poison);
   ctx.stream = second.value;
@@ -202,6 +304,13 @@ int main() try {
   use_isolated_card();
   infini::rt::set_runtime_device_type(Device::Type::kCambricon);
   int failures = 0;
+  verify_geometry(1, 336, 337, 14, 0);
+  verify_geometry(2, 336, 336, 14, 0);
+  verify_geometry(2, 337, 339, 14, 0);
+  verify_geometry(1, 313, 313, 13, 0);
+  verify_geometry(2, 334, 334, 14, 1);
+  verify_geometry(1, 173, 173, 7, 1);
+  verify_geometry(2, 359, 359, 15, 0);
   for (bool bias : {false, true}) {
     for (int rows : {32, 31, 3}) {
       try {
@@ -215,6 +324,13 @@ int main() try {
     }
   }
   for (bool bias : {false, true}) {
+    // Default dW must also work without the optional ordered kernel.
+    exercise(24, 24, 1024, bias);
+    exercise(1, 32, 1024, bias);
+    exercise(1, 31, 1024, bias);
+    exercise(25, 41, 1024, bias);
+    exercise(17, 23, 1024, bias);
+    exercise(16, 16, 1024, bias);
     deterministic_rgb(1, 32, bias);
     deterministic_rgb(1, 33, bias);
     deterministic_rgb(16, 16, bias);
