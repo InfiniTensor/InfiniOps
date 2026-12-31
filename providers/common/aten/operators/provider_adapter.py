@@ -290,6 +290,8 @@ def _typed_body(key, c, binding, targets, excluded, device, version, profiles=()
     lines.extend(["    return Support::Yes();", "  }",
                   "  static void run(const C::Args &args, const C::Attrs &attrs) {",
                   f"    if (!args.{outputs[0]}.numel()) return;"])
+    if audited and device == "nvidia":
+        lines.append("    initialize_cuda_dispatch();")
     for out in outputs:
         lines.append(f"    auto {out} = view(args.{out});")
     calls = [f"at::_ops::{name}::call({args});" for _, _, _, name in targets]
@@ -360,6 +362,8 @@ def _generate_typed(ctx, ops, restrictions, skipped):
             bodies.append(body)
             if key == "linear_algebra/addmm":
                 includes.add('#include "../../../../src/aten_call_scope.h"')
+                if ctx.device == "nvidia":
+                    includes.add('#include "cuda_init.h"')
             entries.append(key)
             includes.update(f"#include <ATen/ops/{a[0]}>" for a in targets)
             includes.add(f"#include <infini/ops/contracts/{key.split('/')[-1]}.h>")

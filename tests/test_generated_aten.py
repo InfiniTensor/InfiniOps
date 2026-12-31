@@ -67,6 +67,31 @@ class GeneratedATen(unittest.TestCase):
         for name, code in headers.items():
             (self.ctx.headers / f"{name}_ops.h").write_text("".join(sorted(code)), encoding="utf-8")
 
+    def test_cuda_init_only_on_nonempty_nvidia_addmm_dispatch(self):
+        self._typed_sdk()
+        ctx = self.ctx
+        ctx.enabled.clear()
+        ctx.enabled.add("linear_algebra/addmm")
+        for ctx.device in sorted(adapter._DEVICES):
+            text = ctx.run()
+            self.assertIn("AtenCallScope", text)
+            if ctx.device != "nvidia":
+                self.assertNotIn("cuda_init.h", text)
+                self.assertNotIn("initialize_cuda_dispatch", text)
+                continue
+            self.assertIn('#include "cuda_init.h"', text)
+            self.assertEqual(text.count("initialize_cuda_dispatch();"), 1)
+            order = [text.index(x) for x in ("static void run(", "if (!args.out.numel()) return;",
+                     "initialize_cuda_dispatch();", "view(args.out)", "AtenCallScope", "addmm_out::call")]
+            self.assertEqual(order, sorted(order))
+        ctx.device = "nvidia"
+        ctx.enabled.clear()
+        ctx.enabled.add("arithmetic/add")
+        text = ctx.run()
+        self.assertIn("add_out::call", text)
+        self.assertNotIn("cuda_init.h", text)
+        self.assertNotIn("initialize_cuda_dispatch", text)
+
     def test_typed_schema_drift_and_partial_domains(self):
         ctx = self.ctx
         ctx.enabled.clear()

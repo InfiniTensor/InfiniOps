@@ -7,6 +7,9 @@
 
 #if defined(INFINIOPS_ATEN_CUBLAS)
 #include <c10/cuda/CUDAStream.h>
+#ifdef INFINIOPS_ATEN_CUDA_INIT
+#include <c10/cuda/CUDAGraphsC10Utils.h>
+#endif
 #elif defined(INFINIOPS_ATEN_HIP_STREAM)
 #include <ATen/hip/impl/HIPStreamMasqueradingAsCUDA.h>
 #elif defined(INFINIOPS_ATEN_MCBLAS)
@@ -19,6 +22,11 @@ namespace at::cuda { mcblasHandle_t getCurrentCUDABlasHandle(); }
 #endif
 
 namespace infini::ops::aten_ops {
+#ifdef INFINIOPS_ATEN_CUDA_INIT
+bool cuda_stream_detached() {
+  return c10::cuda::currentStreamCaptureStatusMayInitCtx() == c10::cuda::CaptureStatus::None;
+}
+#endif
 #ifdef INFINIOPS_ATEN_HIP_STREAM
 bool owns_hip_stream(void *stream, c10::DeviceIndex index) {
   hipDevice_t owner = -1;
