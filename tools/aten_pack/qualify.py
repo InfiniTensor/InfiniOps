@@ -108,6 +108,39 @@ def _require_device_stream(manifest, device):
         raise ValueError("expected explicit device stream")
 
 
+def _check_count(record, field, minimum, maximum):
+    # Older transcripts omit the additional coverage counters.
+    if field in record:
+        value = record[field]
+        if type(value) is not int or not minimum <= value <= maximum:
+            raise ValueError(f"inconsistent runner count: {field}")
+
+
+def _check_coverage(summary, required, inputs, checked, kinds, named_passes):
+    # runner.cc counts a probe once even if several providers checked it.
+    # Only not_qualified rows reliably carry fixture_kind. Generated probes
+    # use dtype_ names, but authored domain fixtures can use those names too.
+    probes = {case for case, kind in kinds.items() if kind == "dtype_probe"}
+    possible = probes | {case for case in inputs if case not in kinds and
+                         case.partition("/")[2].startswith("dtype_")}
+    _check_count(summary, "dtype_cases_passed", len(probes & checked), len(possible & checked))
+    _check_count(summary, "dtype_cases_unqualified", len(probes - checked), len(possible - checked))
+
+    # A mandatory or domain pass certifies a named pair. An optional probe
+    # does not. An explicit --case can make a probe mandatory.
+    count = summary.get("dtype_cases_passed")
+    if count == len(probes & checked):
+        possible = probes
+    elif count == len(possible & checked):
+        probes = possible
+
+    def pairs(excluded):
+        return {(case.partition("/")[0], provider) for case, provider in named_passes
+                if case in required or case not in excluded}
+
+    _check_count(summary, "verified_contract_providers", len(pairs(possible)), len(pairs(probes)))
+
+
 def joint_log(lines, device, library, *, screen=False):
     """Validate a complete runner transcript, preserving all rows for downstream checks.
 
@@ -119,6 +152,7 @@ def joint_log(lines, device, library, *, screen=False):
     passed = rejected = public = failures = preflight = 0
     footer = None
     checked, public_checked = set(), set()
+    kinds, named_passes = {}, set()
     for line in lines:
         if not line.lstrip().startswith("{"):
             match = _FAILED.fullmatch(line.strip())
@@ -157,6 +191,10 @@ def joint_log(lines, device, library, *, screen=False):
                 inputs.setdefault(case, row["case_hash"]) != row["case_hash"] or
                 required.get(case, row["case_hash"]) != row["case_hash"]):
             raise ValueError("joint observation identity mismatch")
+        if "fixture_kind" in row:
+            kind = row["fixture_kind"]
+            if kind not in ("base", "domain", "dtype_probe") or kinds.setdefault(case, kind) != kind:
+                raise ValueError("inconsistent fixture kind")
         # Functional validation may reject before any implementation is selected.
         if (not provider and row["status"] in ("expected_rejection", "not_qualified", "fail")
                 and row.get("entry") == "functional_default"):
@@ -176,6 +214,8 @@ def joint_log(lines, device, library, *, screen=False):
                 public += 1
                 public_checked.add(case)
             if status == "pass":
+                if entry == "provider":
+                    named_passes.add((case, provider))
                 data = row.get("synchronized_functional_us" if entry == "functional_default"
                                else "synchronized_call_us", [])
                 if not _valid_timing(data):
@@ -187,6 +227,9 @@ def joint_log(lines, device, library, *, screen=False):
         else:
             raise ValueError("failed joint observation")
         yield line
+    if manifest is not None:
+        contracts = {case.partition("/")[0] for case in inputs}
+        _check_count(manifest, "selected_contracts", len(contracts), len(contracts))
     if screen and (failures or footer):
         if (not footer or not (failures or preflight) or footer[:3] != (failures, passed, 0)
                 or not required.keys() <= inputs.keys() or len(inputs) != manifest["selected_cases"]):
@@ -200,6 +243,7 @@ def joint_log(lines, device, library, *, screen=False):
             len(inputs) != manifest["selected_cases"] or len(inputs) != summary.get("selected_cases") or
             passed != summary.get("executed_invocations") or rejected != summary.get("expected_rejections")):
         raise ValueError("incomplete joint run")
+    _check_coverage(summary, required, inputs, checked, kinds, named_passes)
 
 
 def evaluate(package, log, device, library, sdk, nested=None, *, additional=(), screen=False, archive=None):

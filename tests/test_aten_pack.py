@@ -178,6 +178,58 @@ class Qualification(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "identity mismatch"):
                 evaluate(self.root, log, "ascend", "a"*64, "test")
 
+    def test_joint_coverage_counts_before_promotion(self):
+        log = runner_log(self.root, "a"*64)
+        for index, field, valid in ((1, "selected_contracts", 1),
+                                    (-1, "verified_contract_providers", 1),
+                                    (-1, "dtype_cases_passed", 0),
+                                    (-1, "dtype_cases_unqualified", 0)):
+            for value in (-1, 1 - valid, 3, bool(valid), float(valid), str(valid), None):
+                bad = log.copy()
+                bad[index] = json.dumps(dict(json.loads(log[index]), **{field: value}))
+                with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, field):
+                    evaluate(self.root, bad, "ascend", "a"*64, "test")
+            log[index] = json.dumps(dict(json.loads(log[index]), **{field: valid}))
+        certify(self.root, evaluate(self.root, log, "ascend", "a"*64, "test"))
+
+    def test_joint_counts_distinguish_domains_and_dtype_probes(self):
+        rows = self.complete_run()
+        summary = rows.pop()
+        manifest = rows[0]
+        # One domain and one probe have dtype_ names. A second provider
+        # supplies the only fixture_kind labels in a real transcript.
+        contract = "infini.extra@1:Tensor.out/"
+        domain = dict(rows[1], case=contract + "dtype_float32_to_half_x", provider="specialist")
+        probe = dict(rows[1], case=contract + "dtype_float32_to_half_y", provider="probe_only")
+        miss = dict(probe, status="not_qualified", phase="qualification", provider="unavailable",
+                    fixture_kind="dtype_probe")
+        rows.extend([domain, dict(miss, case=domain["case"], fixture_kind="domain"),
+                     probe, dict(probe, provider="specialist"), miss, dict(miss, case=contract + "dtype_z")])
+        manifest.update(selected_contracts=2, selected_cases=5)
+        summary.update(selected_cases=5, executed_invocations=6, verified_contract_providers=3,
+                       dtype_cases_passed=1, dtype_cases_unqualified=1)
+
+        def check(**changes):
+            lines = list(map(json.dumps, [*rows, dict(summary, **changes)]))
+            self.assertEqual(list(joint_log(lines, "ascend", "lib")), lines)
+
+        check()
+        for field, value in (("verified_contract_providers", 4), ("verified_contract_providers", 2),
+                             ("dtype_cases_passed", 0), ("dtype_cases_passed", 2),
+                             ("dtype_cases_unqualified", 0)):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, field):
+                check(**{field: value})
+        # Remove the two partial misses. Successful rows alone do not
+        # identify which dtype_ case was authored and which was generated.
+        rows.remove(miss)
+        rows.remove(dict(miss, case=domain["case"], fixture_kind="domain"))
+        check()
+        manifest["required_selected"].append(dict(case=probe["case"], case_hash=probe["case_hash"]))
+        manifest["required_selected_cases"] += 1
+        check(verified_contract_providers=4)
+        with self.assertRaisesRegex(ValueError, "verified_contract_providers"):
+            check()
+
     def test_certification_replays_all_observations_and_counts(self):
         report = self.release(self.complete_run())
         for change in (dict(median_us=-1), dict(samples_us=[]), dict(median_us=3)):
