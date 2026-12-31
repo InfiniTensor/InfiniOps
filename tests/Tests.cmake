@@ -413,6 +413,22 @@ foreach(_op IN ITEMS batch_norm_inference max_pool2d)
   endif()
 endforeach()
 
+add_executable(infiniops_aten_scope tests/test_aten_scope.cc src/aten_audit.cc)
+target_link_libraries(infiniops_aten_scope PRIVATE infiniops_build_settings)
+add_test(NAME aten_scope_lifetime COMMAND infiniops_aten_scope)
+
+if(TARGET infiniops_package_aten_operators AND INFINIOPS_ATEN_DEVICE STREQUAL "cpu"
+   AND NOT INFINIOPS_ATEN_MODE STREQUAL "manual")
+  get_property(_aten_keys TARGET infiniops_package_aten_operators PROPERTY INFINIOPS_REQUIRED_CONTRACTS)
+  if("linear_algebra/addmm" IN_LIST _aten_keys)
+    add_executable(infiniops_aten_dispatch_audit tests/test_aten_dispatch_audit.cc)
+    target_include_directories(infiniops_aten_dispatch_audit SYSTEM PRIVATE "${INFINIOPS_ATEN_TORCH}/include")
+    target_link_libraries(infiniops_aten_dispatch_audit PRIVATE InfiniOps::infiniops Threads::Threads
+      "${_operator_torch}" "${_operator_torch_cpu}" "${_operator_c10}")
+    add_test(NAME aten_generated_dispatch_audit COMMAND infiniops_aten_dispatch_audit)
+  endif()
+endif()
+
 # Generator fixtures do not require a vendor SDK or a device.
 foreach(_test package_identity provider_generation provider_coverage generated_audit generated_aten generated_flashinfer
     flashinfer_pack aten_catalog aten_pack aten_semantics aten_metadata_roles aten_properties
