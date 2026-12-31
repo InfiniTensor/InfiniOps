@@ -280,6 +280,47 @@ __global__ void ApplyShuffleMulSumKernel(
   }
 }
 
+// Vector-width-two variant of the final weighted reduction.  MoE hidden
+// dimensions on the supported models are even, so two adjacent elements can
+// be accumulated by one lane while preserving the same expert and top-k
+// traversal order as ApplyShuffleMulSumKernel.  This cuts the launch lane
+// count and halves the integer address arithmetic for the common BF16/FP16
+// path.  The scalar kernel remains available for odd hidden dimensions.
+template <Device::Type kDev, typename T>
+__global__ void ApplyShuffleMulSumPackedKernel(
+    const T* __restrict__ expert_out, T* __restrict__ out,
+    const int* __restrict__ output_permutation,
+    const float* __restrict__ topk_weights, int num_tokens, int topk,
+    int hidden_size) {
+  const int token = blockIdx.x;
+  if (token >= num_tokens) return;
+
+  const int packed_hidden = (hidden_size + 1) / 2;
+  for (int packed = threadIdx.x; packed < packed_hidden;
+       packed += blockDim.x) {
+    const int h0 = packed * 2;
+    const int h1 = h0 + 1;
+    float sum0 = 0.0f;
+    float sum1 = 0.0f;
+    for (int k = 0; k < topk; ++k) {
+      const int pair = token * topk + k;
+      const int src_row = output_permutation[pair];
+      if (src_row < 0) continue;
+      const T* src = expert_out + static_cast<size_t>(src_row) * hidden_size;
+      const float weight = topk_weights[pair];
+      sum0 += Caster<kDev>::template Cast<float>(src[h0]) * weight;
+      if (h1 < hidden_size) {
+        sum1 += Caster<kDev>::template Cast<float>(src[h1]) * weight;
+      }
+    }
+    T* dst = out + static_cast<size_t>(token) * hidden_size;
+    dst[h0] = Caster<kDev>::template Cast<T>(sum0);
+    if (h1 < hidden_size) {
+      dst[h1] = Caster<kDev>::template Cast<T>(sum1);
+    }
+  }
+}
+
 }  // namespace moe_fused_dense_detail
 }  // namespace infini::ops
 

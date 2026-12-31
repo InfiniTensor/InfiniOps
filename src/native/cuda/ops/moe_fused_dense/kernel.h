@@ -512,13 +512,24 @@ class CudaMoeFusedDense : public MoeFusedDense {
         {static_cast<int64_t>(hidden_states.dtype())},
         [&](auto type_tag) {
           using T = TypeMapType<Backend::kDeviceType, ListGet<0>(type_tag)>;
-          moe_fused_dense_detail::ApplyShuffleMulSumKernel<Backend::kDeviceType,
-                                                           T>
-              <<<num_tokens, std::min(hidden_size, 1024), 0, stream>>>(
-                  reinterpret_cast<const T*>(gemm2_output),
-                  reinterpret_cast<T*>(output.data()), shuffle_permutation,
-                  reinterpret_cast<const float*>(weights.data()), num_tokens,
-                  topk, hidden_size);
+          if ((hidden_size & 1) == 0) {
+            const int packed_hidden = hidden_size / 2;
+            moe_fused_dense_detail::ApplyShuffleMulSumPackedKernel<
+                Backend::kDeviceType, T>
+                <<<num_tokens, std::min(packed_hidden, 1024), 0, stream>>>(
+                    reinterpret_cast<const T*>(gemm2_output),
+                    reinterpret_cast<T*>(output.data()), shuffle_permutation,
+                    reinterpret_cast<const float*>(weights.data()), num_tokens,
+                    topk, hidden_size);
+          } else {
+            moe_fused_dense_detail::ApplyShuffleMulSumKernel<
+                Backend::kDeviceType, T>
+                <<<num_tokens, std::min(hidden_size, 1024), 0, stream>>>(
+                    reinterpret_cast<const T*>(gemm2_output),
+                    reinterpret_cast<T*>(output.data()), shuffle_permutation,
+                    reinterpret_cast<const float*>(weights.data()), num_tokens,
+                    topk, hidden_size);
+          }
         },
         "CudaMoeFusedDense::ApplyShuffleMulSum");
   }
