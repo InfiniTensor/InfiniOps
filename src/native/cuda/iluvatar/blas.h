@@ -99,6 +99,10 @@ struct Blas<Device::Type::kIluvatar> : public Runtime<Device::Type::kIluvatar> {
     std::vector<int> expert_counts;
     void* workspace = nullptr;
     size_t workspace_size = 0;
+    int workspace_m = 0;
+    int workspace_n = 0;
+    int workspace_k = 0;
+    size_t workspace_required = 0;
 
     explicit CuinferContext(const CuinferApi& api_) : api(api_) {}
     CuinferContext(const CuinferContext&) = delete;
@@ -155,8 +159,12 @@ struct Blas<Device::Type::kIluvatar> : public Runtime<Device::Type::kIluvatar> {
     // Keep the counts alive after this call. CoreX may consume nSize while
     // enqueueing the asynchronous grouped kernel, and the caller's temporary
     // vector is otherwise destroyed as soon as this function returns.
-    context.expert_counts = expert_counts;
+    // Decode uses the device-side route counts and does not consume the host
+    // vector. Avoid copying a per-layer temporary in that path. Prefill keeps
+    // a persistent copy because cuinfer reads host.nSize asynchronously.
+    if (!decode) context.expert_counts = expert_counts;
     host.expertCount = static_cast<unsigned>(context.expert_counts.size());
+    if (decode) host.expertCount = static_cast<unsigned>(expert_counts.size());
     host.nSize = decode ? nullptr : context.expert_counts.data();
     device_param.nSize = decode ? device_counts : nullptr;
 
@@ -167,15 +175,24 @@ struct Blas<Device::Type::kIluvatar> : public Runtime<Device::Type::kIluvatar> {
     cuinferStatus_t status = CUINFER_STATUS_INTERNAL_ERROR;
     if (decode) {
       if (!device_counts) return false;
-      size_t required_workspace = 0;
-      status = api.workspace_ex(
-          out_features, rows, in_features, CUINFER_OP_T, CUINFER_OP_N, 1,
-          CUDA_R_16BF, CUDA_R_16BF, CUDA_R_16BF, CUDA_R_32F, CUDA_R_32F,
-          &host, CUINFER_BLAS_GEMM_CUSTOM_NONE, &required_workspace);
+      size_t required_workspace = context.workspace_required;
+      if (context.workspace_m != out_features || context.workspace_n != rows ||
+          context.workspace_k != in_features || required_workspace == 0) {
+        status = api.workspace_ex(
+            out_features, rows, in_features, CUINFER_OP_T, CUINFER_OP_N, 1,
+            CUDA_R_16BF, CUDA_R_16BF, CUDA_R_16BF, CUDA_R_32F, CUDA_R_32F,
+            &host, CUINFER_BLAS_GEMM_CUSTOM_NONE, &required_workspace);
+        if (status != CUINFER_STATUS_SUCCESS) return false;
+        context.workspace_m = out_features;
+        context.workspace_n = rows;
+        context.workspace_k = in_features;
+        context.workspace_required = required_workspace;
+      } else {
+        status = CUINFER_STATUS_SUCCESS;
+      }
       if (std::getenv("INFINIOPS_CUINFER_DEBUG"))
         std::fprintf(stderr, "[infiniops] cuinfer ex workspace status=%d bytes=%zu\n",
                      static_cast<int>(status), required_workspace);
-      if (status != CUINFER_STATUS_SUCCESS) return false;
       if (required_workspace > context.workspace_size) {
         if (context.workspace) cudaFree(context.workspace);
         context.workspace = nullptr;
