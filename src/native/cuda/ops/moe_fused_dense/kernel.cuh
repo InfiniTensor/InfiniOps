@@ -74,6 +74,35 @@ __global__ void CountValidRoutesByExpertKernel(
   compact_counts[expert] = count;
 }
 
+// Counts valid rows and builds the compact expert prefix in one launch.  The
+// previous implementation launched one block per expert and then a separate
+// prefix kernel.  Decode invokes this path once per MoE layer, so keeping the
+// count and prefix in one block removes a launch and a device memset per layer
+// while preserving the same expert-bucket ordering.
+template <Device::Type kDev>
+__global__ void CountValidRoutesAndPrefixKernel(
+    const int* sorted_token_ids, const int* padded_offsets, int* compact_counts,
+    int* compact_offsets, int num_experts, int pairs) {
+  for (int expert = threadIdx.x; expert < num_experts; expert += blockDim.x) {
+    int count = 0;
+    for (int row = padded_offsets[expert]; row < padded_offsets[expert + 1];
+         ++row) {
+      const int pair = sorted_token_ids[row];
+      if (pair >= 0 && pair < pairs) ++count;
+    }
+    compact_counts[expert] = count;
+  }
+  __syncthreads();
+  if (threadIdx.x == 0) {
+    compact_offsets[0] = 0;
+    int sum = 0;
+    for (int expert = 0; expert < num_experts; ++expert) {
+      sum += compact_counts[expert];
+      compact_offsets[expert + 1] = sum;
+    }
+  }
+}
+
 // Gathers hidden states into a packed, expert-bucketed buffer. Each output
 // row `row` maps to `pair = sorted_token_ids[row]`, and its hidden state is
 // copied from the source token `pair / topk`. Rows pointing past the valid

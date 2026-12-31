@@ -241,18 +241,20 @@ class CudaMoeFusedDense : public MoeFusedDense {
             counts, num_experts, block_size_i);
     moe_fused_dense_detail::ExclusivePrefixCountsKernel<Backend::kDeviceType>
         <<<1, 1, 0, stream>>>(counts, offsets, num_experts);
-    Check(Backend::MemsetAsync(compact_counts, 0,
-                               (num_experts + 1) * sizeof(int), stream));
-    moe_fused_dense_detail::CountValidRoutesByExpertKernel<Backend::kDeviceType>
-        <<<num_experts, 256, 0, stream>>>(
+    moe_fused_dense_detail::CountValidRoutesAndPrefixKernel<Backend::kDeviceType>
+        <<<1, 256, 0, stream>>>(
             reinterpret_cast<const int*>(sorted_token_ids.data()), offsets,
-            compact_counts, num_experts, pairs);
-    moe_fused_dense_detail::ExclusivePrefixCountsKernel<Backend::kDeviceType>
-        <<<1, 1, 0, stream>>>(compact_counts, compact_offsets, num_experts);
+            compact_counts, compact_offsets, num_experts, pairs);
 
-    if (decode_shape) {
-      // Build the aligned offsets only as a device-side lookup for the sorted
-      // route rows. No expert counts are copied to the host in this branch.
+    // CoreX consumes compact expert buckets. Build them directly whenever the
+    // BF16 cuinfer path is eligible. The previous prefill path first materialized
+    // a block-aligned buffer and then copied valid rows out of it, doubling the
+    // route-pack traffic for every MoE layer. If cuinfer is unavailable, the
+    // fallback below still materializes the aligned buffer lazily.
+    const bool cuinfer_candidate =
+        hidden_states.dtype() == DataType::kBFloat16 && !has_bias1;
+    if (decode_shape || cuinfer_candidate) {
+      // Build the compact buckets directly from the sorted route rows.
       DispatchFunc<List<DataType::kFloat16, DataType::kBFloat16>>(
           {static_cast<int64_t>(hidden_states.dtype())},
           [&](auto type_tag) {
@@ -265,6 +267,12 @@ class CudaMoeFusedDense : public MoeFusedDense {
                 reinterpret_cast<T*>(compact_hidden), pairs, topk, hidden_size);
           },
           "CudaMoeFusedDense::PackHiddenCompactFromSorted");
+      if (!decode_shape) {
+        ReadBack(host_compact_offsets.data(), compact_offsets,
+                 host_compact_offsets.size(), stream);
+        for (int e = 0; e < num_experts; ++e)
+          host_counts[e] = host_compact_offsets[e + 1] - host_compact_offsets[e];
+      }
     } else {
       Check(Backend::MemsetAsync(output_permutation, 0xFF,
                                  pairs * sizeof(int), stream));
@@ -304,10 +312,6 @@ class CudaMoeFusedDense : public MoeFusedDense {
                 offsets, compact_offsets, compact_counts, hidden_size, pairs);
           },
           "CudaMoeFusedDense::CompactAlignedRows");
-      ReadBack(host_compact_offsets.data(), compact_offsets,
-               host_compact_offsets.size(), stream);
-      for (int e = 0; e < num_experts; ++e)
-        host_counts[e] = host_compact_offsets[e + 1] - host_compact_offsets[e];
     }
 
     const auto blas_dtype = (hidden_states.dtype() == DataType::kFloat16)
@@ -354,8 +358,10 @@ class CudaMoeFusedDense : public MoeFusedDense {
         host_counts[e] = host_compact_offsets[e + 1] - host_compact_offsets[e];
     }
     if (!used_cuinfer_gemm1) {
-      if (decode_shape) {
-        // Keep a safe fallback for CoreX versions without GEMMEx support.
+      if (decode_shape || cuinfer_candidate) {
+        // Keep a safe fallback for CoreX versions without grouped GEMM support.
+        // The compact route buffer was already built above, so materialize the
+        // padded layout only on this uncommon fallback path.
         ReadBack(host_offsets.data(), offsets, host_offsets.size(), stream);
         moe_detail::Require(host_offsets.back() == active_rows);
         DispatchFunc<List<DataType::kFloat16, DataType::kBFloat16>>(
