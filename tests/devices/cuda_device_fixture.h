@@ -30,7 +30,8 @@ void capture_graph(Graph &graph, cudaStream_t stream, Invoke &&invoke) {
 }
 
 template <class Invoke>
-void capture_kernel_graph(Graph &graph, cudaStream_t stream, std::size_t kernel_count, Invoke invoke) {
+void capture_kernel_graph(Graph &graph, cudaStream_t stream, std::size_t kernel_count, Invoke invoke,
+                          cudaGraphNodeType expected_type = cudaGraphNodeTypeKernel) {
   capture_graph(graph, stream, invoke);
   std::size_t count = 0;
   checked(cudaGraphGetNodes(graph.graph, nullptr, &count));
@@ -40,7 +41,7 @@ void capture_kernel_graph(Graph &graph, cudaStream_t stream, std::size_t kernel_
   for (const auto node : nodes) {
     cudaGraphNodeType type{};
     checked(cudaGraphNodeGetType(node, &type));
-    require(type == cudaGraphNodeTypeKernel, "graph node must be a kernel");
+    require(type == expected_type, "unexpected graph node type");
   }
   checked(cudaGraphInstantiate(&graph.executable, graph.graph, 0));
 }
@@ -48,9 +49,10 @@ void capture_kernel_graph(Graph &graph, cudaStream_t stream, std::size_t kernel_
 template <class Invoke>
 void verify_single_kernel_graph(cudaStream_t stream, Buffer &output,
                                 const std::vector<float> &initial,
-                                const std::vector<float> &expected, Invoke invoke) {
+                                const std::vector<float> &expected, Invoke invoke,
+                                cudaGraphNodeType expected_type = cudaGraphNodeTypeKernel) {
   Graph graph;
-  capture_kernel_graph(graph, stream, 1, invoke);
+  capture_kernel_graph(graph, stream, 1, invoke, expected_type);
   for (int replay = 0; replay < 2; ++replay) {
     output.reset(initial);
     checked(cudaGraphLaunch(graph.executable, stream));

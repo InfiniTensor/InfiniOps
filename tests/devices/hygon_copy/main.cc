@@ -1,4 +1,6 @@
+#if HYGON_COPY_LEGACY_REFERENCE || __has_include(<infini/ops.h>)
 #include <infini/ops.h>
+#endif
 #include <infini/ops/testing/unary_suite.h>
 #if !HYGON_COPY_LEGACY_REFERENCE
 #include <infini/ops/contracts/copy.h>
@@ -37,9 +39,10 @@ void run_case(const Context &context, const Context &rebound,
   const auto moved_x = view(moved_input, fixture.input_shape, fixture.input_strides);
   const auto y = view(output, fixture.output_shape, fixture.output_strides);
   const auto moved_y = view(moved_output, fixture.output_shape, fixture.output_strides);
-  const auto stream = static_cast<cudaStream_t>(context.stream);
   const auto moved_stream = static_cast<cudaStream_t>(rebound.stream);
 
+#if HYGON_COPY_LEGACY_REFERENCE || __has_include(<infini/ops.h>)
+  const auto stream = static_cast<cudaStream_t>(context.stream);
   const auto config = Copy::DefaultConfig(context.device.type());
   require(config.implementation_index() == 0 && Copy::CanMake(config, x, non_blocking, y),
           "old Copy slot 0 rejected a public layout");
@@ -59,6 +62,7 @@ void run_case(const Context &context, const Context &rebound,
   checked(cudaStreamSynchronize(moved_stream));
   require(moved_output.read() == moved_expected, "old identical-view Copy modified storage");
 
+#endif
 #if !HYGON_COPY_LEGACY_REFERENCE
   moved_output.reset(moved_initial);
   auto plan = functional::prepare_copy(context, x, y, {non_blocking});

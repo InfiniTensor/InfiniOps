@@ -2,6 +2,9 @@
 
 #include <infini/ops/runtime.h>
 #include <infini/rt/extensions.h>
+#if __has_include(<infini/rt/copy_layout.h>)
+#include <infini/rt/copy_layout.h>
+#endif
 
 #include <cstddef>
 #include <stdexcept>
@@ -41,6 +44,10 @@ struct Runs {
   static Runs describe(const Tensor &shape, const Tensor &src, const Tensor &dst) {
     const auto n = shape.numel();
     if (!n) return {};
+#if __has_include(<infini/rt/copy_layout.h>)
+    const auto [rank, width] = infini::rt::copy_layout::suffix(shape, src, dst);
+#else
+    // Older pinned SDKs have no shared copy layout helper.
     auto rank = shape.ndim();
     const auto pad = rank - src.ndim();
     std::size_t width = 1;
@@ -53,6 +60,7 @@ struct Runs {
       width *= shape.size(d);
       --rank;
     }
+#endif
     return {rank, n / width, width * shape.element_size()};
   }
 

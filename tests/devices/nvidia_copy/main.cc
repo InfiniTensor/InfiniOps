@@ -42,8 +42,11 @@ void run_case(const Context &context, const Context &rebound,
   checked(cudaStreamSynchronize(stream));
   require(output.read() == expected, "Copy differs from shared golden");
   if (y_rebound.numel()) {
+    const auto node = !INFINIOPS_ENABLE_LM_COMPAT && x.numel() == y.numel() &&
+                              x.IsContiguous() && y.IsContiguous()
+                          ? cudaGraphNodeTypeMemcpy : cudaGraphNodeTypeKernel;
     verify_single_kernel_graph(replay_stream, output_new, initial, expected,
-                               [&] { plan.run(rebound, {x_rebound, y_rebound}); });
+                               [&] { plan.run(rebound, {x_rebound, y_rebound}); }, node);
   }
 #if INFINIOPS_ENABLE_LM_COMPAT
   const auto config = Copy::DefaultConfig(context.device.type());
@@ -148,6 +151,20 @@ int main(int argc, char **argv) {
     context.stream = first.handle;
     rebound.stream = second.handle;
 #include "cases.inc"
+#if !INFINIOPS_ENABLE_LM_COMPAT && __has_include(<infini/rt/copy_layout.h>)
+    // Padded rows must replay as one DMA node without retaining input padding.
+    constexpr std::size_t rows = 8192, width = 512;
+    std::vector<float> padded(rows * (width + 1), -1), expected(rows * width);
+    for (std::size_t i = 0; i < expected.size(); ++i)
+      padded[i + i / width] = expected[i] = static_cast<float>(i);
+    const std::vector<float> initial(expected.size(), -2);
+    Buffer src(padded), dst(initial);
+    Tensor x(src.data.get(), {rows, width}, DataType::kFloat32, context.device, {width + 1, 1});
+    Tensor y(dst.data.get(), {rows, width}, DataType::kFloat32, context.device);
+    auto gather = functional::prepare_copy(context, x, y, {});
+    verify_single_kernel_graph(first.handle, dst, initial, expected,
+                               [&] { gather.run(context, {x, y}); }, cudaGraphNodeTypeMemcpy);
+#endif
     check_alias(context);
     check_context(context);
     std::cout << "NVIDIA_COPY_DEVICE_PASS\n";
