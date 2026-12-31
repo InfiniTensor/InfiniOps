@@ -61,7 +61,8 @@ void exercise(Device device, std::size_t m, std::size_t k, std::size_t n, bool b
   };
   const auto &r = sdk::global_registry();
   auto a = args(0);
-  require(!r.can_prepare<Op>(ctx, a, {}), "unexpected implicit Addmm");
+  require(bool(r.can_prepare<Op>(ctx, a, {})), "missing implicit Addmm");
+  require(r.prepare<Op>(ctx, a, {}).provider_id() == fused.provider_id, "wrong Addmm domain");
   Context none(device);
   none.stream = nullptr;
   require(!r.can_prepare<Op>(none, a, {}, fused), "missing queue accepted");
@@ -80,7 +81,8 @@ void exercise(Device device, std::size_t m, std::size_t k, std::size_t n, bool b
                            Tensor(y.data, {rows, cols}, bf16, device)};
     return !r.can_prepare<Op>(ctx, smaller, {}, fused);
   };
-  require(miss(256, n) && miss(1023, n) && miss(m, n - 1), "unqualified projection");
+  require(miss(0, n) && miss(m, n - 1), "unqualified projection");
+  require(!r.can_prepare<Op>(ctx, a, {1, 1, true}, fused), "incompatible arithmetic");
   auto plan = r.prepare<Op>(ctx, a, {}, fused);
   require(plan.provider_id() == fused.provider_id, "unexpected provider");
   require(!plan.capture_safe() && !plan.run_if_supported(none, a, {}), "queue or capture");
@@ -265,6 +267,10 @@ int main(int argc, char **) try {
   std::cout << "logical0=" << prop.name << " uuid=" << uuid << std::endl;
   infini::rt::set_runtime_device_type(Device::Type::kCambricon);
   const Device device(Device::Type::kCambricon, 0);
+  for (auto m : {255, 256, 257})
+    exercise(device, m, 1152, 3456, argc > 1);
+  exercise(device, 577, 1024, 4096, argc > 1);
+  exercise(device, 256, 1152, 4304, argc > 1, true);
   for (auto m : {1025, 1024, 1026}) {
     exercise(device, m, 1024, 4096, argc > 1);
     exercise(device, m, 4096, 1024, argc > 1);

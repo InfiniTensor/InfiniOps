@@ -24,5 +24,9 @@ respectively. The timings exclude descriptor preparation.
 The bias epilogue permits a single BF16 store. In particular
 `(1 + 2^-8) + (-1)` yields `2^-8` here, while a separate BF16 Gemm
 followed by Add yields zero. Keep the split path for consumers that
-require that intermediate rounding. The variant requires an explicit
-`Policy{"cambricon.cnnl.addmm.bias"}` even in an enabled build.
+require that intermediate rounding. The build option enables a Cambricon Addmm primary.
+Existing domain extensions remain available on a miss. Explicit selection by
+`Policy{"cambricon.cnnl.addmm.bias"}` remains available. The domain
+requires dense BF16 NT, aligned row lengths, a column bias, unit
+coefficients and a successful CNNL descriptor probe. The scratch budget
+is bounded by the size of the eliminated BF16 product.
