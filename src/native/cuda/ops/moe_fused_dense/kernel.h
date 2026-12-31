@@ -348,15 +348,6 @@ class CudaMoeFusedDense : public MoeFusedDense {
             stream, intermediate_size * 2, pairs, hidden_size, w13.data(),
             compact_hidden, compact_gate_up, 0.0f, host_counts,
             compact_counts, decode_shape);
-    if (used_cuinfer_gemm1 && decode_shape) {
-      // GEMM2 fallback and the final scatter need host offsets only if the
-      // second CoreX call is unavailable. The successful path remains fully
-      // device-side for the two projection launches.
-      ReadBack(host_compact_offsets.data(), compact_offsets,
-               host_compact_offsets.size(), stream);
-      for (int e = 0; e < num_experts; ++e)
-        host_counts[e] = host_compact_offsets[e + 1] - host_compact_offsets[e];
-    }
     if (!used_cuinfer_gemm1) {
       if (decode_shape || cuinfer_candidate) {
         // Keep a safe fallback for CoreX versions without grouped GEMM support.
@@ -411,16 +402,39 @@ class CudaMoeFusedDense : public MoeFusedDense {
         {static_cast<int64_t>(hidden_states.dtype())},
         [&](auto type_tag) {
           using T = TypeMapType<Backend::kDeviceType, ListGet<0>(type_tag)>;
-          // Reuse the shared SiluAndMul implementation so Iluvatar uses the
-          // same maintained activation kernel as the other CUDA-like backends.
-          SiluAndMulKernel<Backend::kDeviceType, T, 256>
-              <<<(activation_rows * intermediate_size - 1) / 256 + 1, 256, 0,
-                 stream>>>(reinterpret_cast<T*>(activation_output),
-                           reinterpret_cast<const T*>(activation_input),
-                           nullptr, nullptr,
-                           nullptr, nullptr,
-                           static_cast<size_t>(activation_rows) * intermediate_size,
-                           0, intermediate_size, true, true);
+          // The generic elementwise kernel leaves throughput on the table for
+          // the BF16 MoE activation. Use the shared eight-value packed kernel
+          // when the compact route buffer is aligned and the row shape allows
+          // a 2-D launch. This matches the optimized SiluAndMul operator while
+          // keeping the generic path for FP16 and tiny decode batches.
+          using BFloat16 =
+              TypeMapType<Backend::kDeviceType, DataType::kBFloat16>;
+          using Pack = detail::SiluBf16Pack<BFloat16>;
+          const bool packed_bf16 =
+              std::is_same_v<T, BFloat16> && intermediate_size % 8 == 0 &&
+              activation_rows >= 16 &&
+              reinterpret_cast<uintptr_t>(activation_input) % alignof(Pack) == 0 &&
+              reinterpret_cast<uintptr_t>(activation_output) % alignof(Pack) == 0;
+          if (packed_bf16) {
+            constexpr unsigned int kThreads = 128;
+            const size_t row_packs = intermediate_size / 8;
+            const dim3 grid((row_packs + kThreads - 1) / kThreads,
+                            activation_rows);
+            detail::SiluAndMulPackedBf16<Backend::kDeviceType, BFloat16,
+                                         kThreads>
+                <<<grid, kThreads, 0, stream>>>(
+                    reinterpret_cast<const Pack*>(activation_input),
+                    reinterpret_cast<Pack*>(activation_output), row_packs);
+          } else {
+            SiluAndMulKernel<Backend::kDeviceType, T, 256>
+                <<<(activation_rows * intermediate_size - 1) / 256 + 1, 256, 0,
+                   stream>>>(reinterpret_cast<T*>(activation_output),
+                             reinterpret_cast<const T*>(activation_input),
+                             nullptr, nullptr, nullptr, nullptr,
+                             static_cast<size_t>(activation_rows) *
+                                 intermediate_size,
+                             0, intermediate_size, true, true);
+          }
         },
         "CudaMoeFusedDense::Swiglu");
 
@@ -440,6 +454,16 @@ class CudaMoeFusedDense : public MoeFusedDense {
     const int* shuffle_permutation =
         compact_path ? compact_permutation : output_permutation;
     if (!used_cuinfer_gemm2) {
+      if (decode_shape && compact_path) {
+        // GEMMEx consumes device-side counts.  Delay this readback until the
+        // second grouped call actually falls back to per-expert BLAS, avoiding
+        // one stream synchronization on every successful decode layer.
+        ReadBack(host_compact_offsets.data(), compact_offsets,
+                 host_compact_offsets.size(), stream);
+        for (int e = 0; e < num_experts; ++e)
+          host_counts[e] =
+              host_compact_offsets[e + 1] - host_compact_offsets[e];
+      }
       const float alpha = 1.0f;
       const float beta = has_bias2 ? 1.0f : 0.0f;
       for (int e = 0; e < num_experts; ++e) {
