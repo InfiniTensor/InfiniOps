@@ -56,6 +56,23 @@ __global__ void CountAlignedExpertsKernel(const int* expert_ids,
   }
 }
 
+// Device-side variant used by decode. The alignment operator writes the actual
+// padded row count asynchronously into a one-element tensor, while the route
+// workspaces are allocated at capacity for graph replay. Reading the scalar in
+// this kernel avoids a host synchronization on every MoE layer.
+template <Device::Type kDev>
+__global__ void CountAlignedExpertsFromDeviceScalarKernel(
+    const int* expert_ids, const int* num_tokens_post_padded, int* counts,
+    int num_experts, int block_size, int max_blocks) {
+  int block = blockIdx.x * blockDim.x + threadIdx.x;
+  if (block >= max_blocks || block >= (*num_tokens_post_padded) / block_size)
+    return;
+  int expert = expert_ids[block];
+  if (expert >= 0 && expert < num_experts) {
+    atomicAdd(counts + expert, block_size);
+  }
+}
+
 // Counts valid (unpadded) route rows in each aligned expert bucket. The
 // original top-k ids remain global under expert parallelism, so counting them
 // directly would misclassify every expert outside the local rank. The sorted

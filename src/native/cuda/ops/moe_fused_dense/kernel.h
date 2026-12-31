@@ -211,8 +211,13 @@ class CudaMoeFusedDense : public MoeFusedDense {
     // decode setup on device and only read the scalar padded row count needed
     // to locate the aligned dispatch buckets.
     const bool decode_shape = num_tokens <= 32;
-    int active_rows = 0;
-    ReadBack(&active_rows, num_tokens_post_padded.data(), 1, stream);
+    // Decode keeps the actual padded row count on device. Prefill still reads
+    // it on the host because its fallback BLAS path needs host offsets, while
+    // the successful decode path can consume the scalar asynchronously.
+    int active_rows = decode_shape ? num_tokens_padded : 0;
+    if (!decode_shape) {
+      ReadBack(&active_rows, num_tokens_post_padded.data(), 1, stream);
+    }
     moe_detail::Require(active_rows >= 0 && active_rows <= num_tokens_padded &&
                         active_rows % block_size_i == 0);
     if (!active_rows) {
@@ -235,10 +240,18 @@ class CudaMoeFusedDense : public MoeFusedDense {
     // here is incorrect for EP because those ids are global.
     Check(Backend::MemsetAsync(counts, 0,
                                (num_experts + 1) * sizeof(int), stream));
-    moe_fused_dense_detail::CountAlignedExpertsKernel<Backend::kDeviceType>
-        <<<(blocks - 1) / 256 + 1, 256, 0, stream>>>(
-            reinterpret_cast<const int*>(expert_ids.data()), active_rows,
-            counts, num_experts, block_size_i);
+    if (decode_shape) {
+      moe_fused_dense_detail::CountAlignedExpertsFromDeviceScalarKernel<
+          Backend::kDeviceType><<<(blocks - 1) / 256 + 1, 256, 0, stream>>>(
+          reinterpret_cast<const int*>(expert_ids.data()),
+          reinterpret_cast<const int*>(num_tokens_post_padded.data()), counts,
+          num_experts, block_size_i, blocks);
+    } else {
+      moe_fused_dense_detail::CountAlignedExpertsKernel<Backend::kDeviceType>
+          <<<(blocks - 1) / 256 + 1, 256, 0, stream>>>(
+              reinterpret_cast<const int*>(expert_ids.data()), active_rows,
+              counts, num_experts, block_size_i);
+    }
     moe_fused_dense_detail::ExclusivePrefixCountsKernel<Backend::kDeviceType>
         <<<1, 1, 0, stream>>>(counts, offsets, num_experts);
     moe_fused_dense_detail::CountValidRoutesAndPrefixKernel<Backend::kDeviceType>
@@ -353,6 +366,12 @@ class CudaMoeFusedDense : public MoeFusedDense {
         // Keep a safe fallback for CoreX versions without grouped GEMM support.
         // The compact route buffer was already built above, so materialize the
         // padded layout only on this uncommon fallback path.
+        if (decode_shape) {
+          ReadBack(&active_rows, num_tokens_post_padded.data(), 1, stream);
+          moe_detail::Require(active_rows >= 0 &&
+                              active_rows <= num_tokens_padded &&
+                              active_rows % block_size_i == 0);
+        }
         ReadBack(host_offsets.data(), offsets, host_offsets.size(), stream);
         moe_detail::Require(host_offsets.back() == active_rows);
         DispatchFunc<List<DataType::kFloat16, DataType::kBFloat16>>(
