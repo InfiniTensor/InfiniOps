@@ -92,6 +92,19 @@ struct Batch {
   }
 };
 
+// This is a standalone consumer. The provider's private build macro is not exported.
+bool expect_missing_kernel() {
+#ifdef EXPECT_CNNL_ONLY
+  cnrtDeviceProp_t prop{};
+  check(cnrtGetDeviceProperties(&prop, 0));
+  int major, minor, patch;
+  cnnlGetLibVersion(&major, &minor, &patch);
+  return major == 2 && minor == 2 && patch == 14 && !std::strcmp(prop.name, "MLU590-M9D");
+#else
+  return false;
+#endif
+}
+
 // Cross a tile boundary when the grid is long enough. Losing the unit at
 // 2^24 before cancellation differs from regrouping the two large terms.
 void deterministic_rgb(int rows, int cols, bool bias) {
@@ -118,7 +131,8 @@ void deterministic_rgb(int rows, int cols, bool bias) {
   check(cnrtGetDeviceProperties(&prop, 0));
   int major, minor, patch;
   cnnlGetLibVersion(&major, &minor, &patch);
-  if (major != 2 || minor != 2 || patch != 14 || std::strcmp(prop.name, "MLU590-M9D")) {
+  if (expect_missing_kernel() || major != 2 || minor != 2 || patch != 14 ||
+      std::strcmp(prop.name, "MLU590-M9D")) {
     require(!registry.can_prepare<Op>(ctx, args, attrs), "uncertified deterministic route");
     return;
   }
@@ -177,6 +191,25 @@ void exercise(int rows, int cols, int channels, bool bias) {
   auto bad = args;
   bad.grad_weight.emplace(args.weight);
   require(!plan.run_if_supported(ctx, bad, attrs), "dW aliases weight");
+  // Use a real allocation large enough even on a regressed build.
+  Buffer shared(std::max(scratch.bytes, a.dw.buffer.bytes) + 256);
+  auto reject = [&](void *ptr, std::size_t bytes, const Op::Args &live) {
+    Context invalid = ctx;
+    invalid.workspace = ptr;
+    invalid.workspace_size_in_bytes = bytes;
+    try {
+      plan.run(invalid, live);
+    } catch (const std::invalid_argument &) {
+      return;
+    }
+    throw std::runtime_error("invalid workspace accepted");
+  };
+  reject(shared.data, scratch.bytes - 1, args);
+  reject(static_cast<char *>(shared.data) + 1, scratch.bytes, args);
+  auto rebound = args;
+  rebound.grad_weight.emplace(shared.data, args.weight.shape(), DataType::kFloat32, device);
+  reject(shared.data, scratch.bytes, rebound);
+  reject(static_cast<char *>(shared.data) + 256, scratch.bytes, rebound);
   if (bias) {
     auto overlap = args;
     overlap.grad_bias.emplace(a.dw.view({size_t(channels)}));
@@ -185,7 +218,19 @@ void exercise(int rows, int cols, int channels, bool bias) {
   plan.run(ctx, args);
   check(cnrtQueueSync(first.value));
   a.verify(bias);
-  // Change the scratch pattern as well as the queue and tensor addresses.
+  // Change only workspace contents. Do not also rebind the inputs or stream.
+  std::fill(poison.begin(), poison.end(), 0x3f);
+  scratch.put(poison);
+  std::fill(a.dw.host.begin(), a.dw.host.end(), guard);
+  a.dw.upload();
+  if (bias) {
+    std::fill(a.db.host.begin(), a.db.host.end(), guard);
+    a.db.upload();
+  }
+  plan.run(ctx, args);
+  check(cnrtQueueSync(first.value));
+  a.verify(bias);
+  // Also rebind the queue and tensor addresses.
   std::fill(poison.begin(), poison.end(), 0x3f);
   scratch.put(poison);
   ctx.stream = second.value;
@@ -215,6 +260,13 @@ int main() try {
     }
   }
   for (bool bias : {false, true}) {
+    // Default dW must also work without the optional ordered kernel.
+    exercise(24, 24, 1024, bias);
+    exercise(1, 32, 1024, bias);
+    exercise(1, 31, 1024, bias);
+    exercise(25, 41, 1024, bias);
+    exercise(17, 23, 1024, bias);
+    exercise(16, 16, 1024, bias);
     deterministic_rgb(1, 32, bias);
     deterministic_rgb(1, 33, bias);
     deterministic_rgb(16, 16, bias);
