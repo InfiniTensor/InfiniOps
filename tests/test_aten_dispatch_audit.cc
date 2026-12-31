@@ -1,4 +1,5 @@
 #include <infini/ops/aten_audit.h>
+#include <infini/ops/aten_audit_device.h>
 #include <infini/ops/contracts/addmm.h>
 #include <ATen/core/Tensor.h>
 #include <ATen/ops/addmm_ops.h>
@@ -11,6 +12,13 @@
 namespace {
 using namespace infini::ops;
 using C = contracts::Addmm;
+static_assert(audited_addmm_device(Device::Type::kNvidia) ==
+              static_cast<int>(c10::DeviceType::CUDA));
+static_assert(audited_addmm_device(Device::Type::kCpu) == -1);
+static_assert(audited_addmm_device(Device::Type::kHygon) == -1);
+static_assert(audited_addmm_device(Device::Type::kMetax) == -1);
+static_assert(audited_addmm_device(Device::Type::kAscend) == -1);
+static_assert(audited_addmm_device(Device::Type::kCambricon) == -1);
 int starts = 0, ends = 0, direct = 0;
 const void *data[4]{};
 
