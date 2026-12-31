@@ -8,11 +8,14 @@
 #include <optional>
 #include <set>
 #include <stdexcept>
+#include <string>
 #include <tuple>
 #include <type_traits>
 #include <typeindex>
 #include <unordered_map>
 #include <utility>
+
+#define INFINIOPS_HAS_CAN_PREPARE_WITH_ID 1
 
 namespace infini::ops::experimental::tuning {
 template <class> class PreparedChoice;
@@ -1044,11 +1047,33 @@ public:
   Support can_prepare(const Context &ctx, const typename Contract::Args &args,
                       const typename Contract::Attrs &attrs,
                       const Policy &policy = {}) const {
+    std::shared_ptr<const ProviderHolder<Contract>> provider;
+    return check_binding<Contract>(ctx, args, attrs, policy, provider);
+  }
+
+  // Same preflight as can_prepare, including ordered domain extensions. The
+  // ID is cleared on rejection. No kernel is prepared. Automatic selectors
+  // and cached plans may differ, so always check the actual Plan at execution.
+  template <class Contract>
+  Support can_prepare_with_id(const Context &ctx, const typename Contract::Args &args,
+                              const typename Contract::Attrs &attrs, const Policy &policy,
+                              std::string &id) const {
+    std::shared_ptr<const ProviderHolder<Contract>> provider;
+    auto status = check_binding<Contract>(ctx, args, attrs, policy, provider);
+    if (status) id = provider->value.id;
+    else id.clear();
+    return status;
+  }
+
+private:
+  template <class Contract>
+  Support check_binding(const Context &ctx, const typename Contract::Args &args,
+                        const typename Contract::Attrs &attrs, const Policy &policy,
+                        std::shared_ptr<const ProviderHolder<Contract>> &provider) const {
     require_frozen();
     auto valid = Contract::validate(ctx, args, attrs, false);
     if (!valid)
       return valid;
-    std::shared_ptr<const ProviderHolder<Contract>> provider;
     try {
       provider = select<Contract>(ctx, policy);
     } catch (const std::invalid_argument &error) {
@@ -1056,6 +1081,8 @@ public:
     }
     return qualify(provider, ctx, args, attrs, policy.provider_id.empty());
   }
+
+public:
   // A detached replacement cannot recheck a composition's children if
   // the original Registry no longer exists. Never advertise such a swap.
   template <class Contract> bool replaceable(const Context &ctx) const {

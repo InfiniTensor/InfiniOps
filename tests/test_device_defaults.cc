@@ -140,12 +140,24 @@ void check_domain_defaults() {
 
   sdk::Registry mixed;
   mixed.add_domain(provider("strided", type), standalone);
+  mixed.add_domain(provider("later", type));
   mixed.add_primary(provider("dense", type, false));
   mixed.freeze();
   require(mixed.default_id<Contract>(type) == "dense" &&
           mixed.prepare<Contract>(cpu, 0, {}).provider_id() == "strided" &&
           !mixed.can_prepare<Contract>(cpu, 0, {}, {"dense"}),
           "domain default changed priority or substituted a pinned provider");
+  std::string id;
+  require(mixed.can_prepare_with_id<Contract>(cpu, 0, {}, {}, id) && id == "strided",
+          "preflight lost a domain extension");
+  require(!mixed.can_prepare_with_id<Contract>(cpu, 0, {}, {"dense"}, id) && id.empty(),
+          "preflight substituted an unsupported pinned provider");
+  require(global.can_prepare_with_id<Contract>(cpu, 0, {}, {}, id) && id == "all",
+          "preflight changed the default");
+  require(!global.can_prepare_with_id<Contract>(cpu, 0, {}, {"missing"}, id) && id.empty(),
+          "preflight retained a stale ID");
+  require(global.can_prepare_with_id<Contract>(cpu, 0, {}, {"strided"}, id) && id == "strided",
+          "preflight ignored a pinned extension");
   rejects([&] { mixed.prepare<Contract>(cpu, 0, {}, {"dense"}); });
   rejects([&] { mixed.prepare_fixed<Contract>(cpu, 0, {}); });
 }
@@ -169,6 +181,10 @@ void check_device_images() {
   }
   registry.freeze();
   Context a(Device(type, 0)), b(Device(type, 1));
+  std::string id;
+  require(registry.can_prepare_with_id<Contract>(a, 3, {}, {"image0"}, id) && id == "image0" &&
+          !registry.can_prepare_with_id<Contract>(b, 3, {}, {"image0"}, id) && id.empty() && !prepares,
+          "preflight constructed a kernel or ignored the device index");
   auto pa = registry.prepare<Contract>(a, 3, {}, {"image0"});
   auto pb = registry.prepare<Contract>(b, 3, {}, {"image1"});
   rejects([&] { registry.prepare<Contract>(b, 3, {}, {"image0"}); });
