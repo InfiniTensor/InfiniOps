@@ -31,7 +31,10 @@ extern "C" cnnlStatus_t cnnlSetBatchMatMulExBiasActive(
     const void *bias, cnnlActivationDescriptor_t act) {
   static auto real = reinterpret_cast<decltype(&cnnlSetBatchMatMulExBiasActive)>(
       dlsym(RTLD_NEXT, "cnnlSetBatchMatMulExBiasActive"));
-  if (!real || !queue || bound || offset != bias || !bd || act) std::abort();
+  if (!real || bound || !bias || !bd || act) std::abort();
+  // A capability probe binds a temporary descriptor without submitting.
+  if (!queue) return real(desc, yd, bd, bias, act);
+  if (offset != bias) std::abort();
   bound = desc;
   return real(desc, yd, bd, bias, act);
 }
