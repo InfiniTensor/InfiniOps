@@ -26,10 +26,11 @@ template <int Columns>
 static __global__ void GateUp(__nv_bfloat16* out, const int8_t* x,
                               const float* sx, const int8_t* w, const float* sw,
                               const int* ids, int experts, int width,
-                              int cols) {
+                              int cols, int routes_per_input) {
   const int tiles = cols / Columns;
   const int pair = blockIdx.x / tiles;
   const int col = blockIdx.x % tiles * Columns;
+  const int row = pair / routes_per_input;
   const int tid = threadIdx.x;
   const int e = ids[pair];
   if (e < 0 || e >= experts) {
@@ -45,7 +46,7 @@ static __global__ void GateUp(__nv_bfloat16* out, const int8_t* x,
 #pragma unroll
     for (int j = 0; j < 4; ++j) {
       const int k = start + j * 256 + part * 4;
-      const int v = *reinterpret_cast<const int*>(x + k);
+      const int v = *reinterpret_cast<const int*>(x + row * width + k);
       const auto* row = weight + size_t(k) * cols;
       const int a = *reinterpret_cast<const int*>(row);
       const int b = *reinterpret_cast<const int*>(row + cols);
@@ -79,8 +80,50 @@ static __global__ void GateUp(__nv_bfloat16* out, const int8_t* x,
     const float scale = sw[size_t(e) * cols + index];
     const float first = float(dot) * scale;
     const float y =
-        isfinite(first) ? first * sx[0] : float(dot) * (sx[0] * scale);
+        isfinite(first) ? first * sx[row] : float(dot) * (sx[row] * scale);
     out[pair * cols + index] = __float2bfloat16(y);
+  }
+}
+
+// Fuse the short-K down projection and top-k reduction for a small batch.
+// Each block computes one 32-column tile for one token. Eight warps evaluate
+// the routes in parallel and the first warp applies routing weights directly
+// to the BF16 output, removing the intermediate down matrix and Combine pass.
+static __global__ void DownCombineBatch(__nv_bfloat16* out, const int8_t* x,
+                                        const float* sx, const int8_t* w,
+                                        const float* sw, const int* ids,
+                                        const float* weights, int experts,
+                                        int tokens) {
+  constexpr int cols = 4096, width = 96, topk = 8;
+  __shared__ float values[topk][32];
+  const int tile = blockIdx.x % (cols / 32);
+  const int token = blockIdx.x / (cols / 32);
+  if (token >= tokens) return;
+  const int route = threadIdx.y, lane = threadIdx.x;
+  const int col = tile * 32 + lane;
+  const int pair = token * topk + route;
+  const int e = ids[pair];
+  float value = 0.f;
+  if (e >= 0 && e < experts) {
+    const auto* row = w + size_t(e) * width * cols + col;
+    int sum = 0;
+#pragma unroll 16
+    for (int i = 0; i < width; ++i)
+      sum += int(x[pair * width + i]) * int(row[i * cols]);
+    const float scale = sw[size_t(e) * cols + col];
+    const float first = float(sum) * scale;
+    const float y = isfinite(first) ? first * sx[pair]
+                                    : float(sum) * (sx[pair] * scale);
+    value = __bfloat162float(__float2bfloat16(y));
+  }
+  values[route][lane] = value;
+  __syncthreads();
+  if (!route) {
+    float sum = 0.f;
+#pragma unroll
+    for (int j = 0; j < topk; ++j)
+      sum += weights[pair - route + j] * values[j][lane];
+    out[token * cols + col] = __float2bfloat16(sum);
   }
 }
 
@@ -290,16 +333,17 @@ class Operator<MoeW8A8, Device::Type::kIluvatar, 0> : public MoeW8A8 {
             const auto* ws = static_cast<const float*>(sw.data());
 #if defined(__IXCC__) && __IVCORE_ARCH_LIST__ == 11
             if constexpr (!fp16) {
-              if (m == 1 && dst == gate && width % 1024 == 0 &&
+              if (m <= 16 && dst == gate && width % 1024 == 0 &&
                   cols % 16 == 0 && reinterpret_cast<uintptr_t>(w) % 4 == 0 &&
                   reinterpret_cast<uintptr_t>(input) % 4 == 0) {
                 if (width == 4096 && cols == 192)
                   iluvatar_i8::GateUp<32><<<pairs * 6, 512, 0, stream>>>(
-                      gate, input, scale, w, ws, routes, e, width, cols);
+                      gate, input, scale, w, ws, routes, e, width, cols, k);
                 else
                   iluvatar_i8::GateUp<16>
                       <<<pairs*(cols / 16), 256, 0, stream>>>(
-                          gate, input, scale, w, ws, routes, e, width, cols);
+                          gate, input, scale, w, ws, routes, e, width, cols,
+                          k);
                 return;
               }
               if (order) {
@@ -344,7 +388,16 @@ class Operator<MoeW8A8, Device::Type::kIluvatar, 0> : public MoeW8A8 {
           }
 #if defined(__IXCC__) && __IVCORE_ARCH_LIST__ == 11
           if constexpr (!fp16) {
-            if (m == 1 && h == 4096 && p == 96 && k == 8) {
+            if (h == 4096 && p == 96 && k == 8 && m <= 16) {
+              if (m > 1) {
+                iluvatar_i8::DownCombineBatch
+                    <<<m * (h / 32), dim3(32, 8), 0, stream>>>(
+                        static_cast<T*>(out.data()), qa, sa,
+                        static_cast<const int8_t*>(w2.data()),
+                        static_cast<const float*>(s2.data()), routes,
+                        static_cast<const float*>(weights.data()), e, m);
+                return;
+              }
               iluvatar_i8::DownCombine<<<h / 32, dim3(32, 8), 0, stream>>>(
                   static_cast<T*>(out.data()), qa, sa,
                   static_cast<const int8_t*>(w2.data()),
