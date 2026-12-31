@@ -73,13 +73,19 @@ __global__ void MoeAlignBlockSizeKernel(
   }
   __syncthreads();
 
-  if (threadIdx.x == 0) {
-    for (size_t i = 0; i < numel; ++i) {
-      const auto expert_id =
-          MapExpertId(topk_ids[i], expert_map, num_experts, map_size);
-      if (expert_id >= 0) {
-        sorted_token_ids[expert_offsets[expert_id]++] = static_cast<int32_t>(i);
-      }
+  // Fill the expert buckets in parallel.  The old implementation assigned
+  // this entire pass to thread 0, which made routing O(numel) serial work for
+  // every MoE layer.  The prefix stored in expert_offsets is already the
+  // start of each padded bucket, so use it as an atomic cursor and let all
+  // threads place their route independently.  Route order inside an expert
+  // does not affect the final weighted scatter because sorted_token_ids keeps
+  // the original pair index.
+  for (size_t i = threadIdx.x; i < numel; i += blockDim.x) {
+    const auto expert_id =
+        MapExpertId(topk_ids[i], expert_map, num_experts, map_size);
+    if (expert_id >= 0) {
+      const int32_t pos = atomicAdd(&expert_offsets[expert_id], 1);
+      sorted_token_ids[pos] = static_cast<int32_t>(i);
     }
   }
 }
