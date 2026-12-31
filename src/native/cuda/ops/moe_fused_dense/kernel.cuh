@@ -56,6 +56,24 @@ __global__ void CountAlignedExpertsKernel(const int* expert_ids,
   }
 }
 
+// Counts valid (unpadded) route rows in each aligned expert bucket. The
+// original top-k ids remain global under expert parallelism, so counting them
+// directly would misclassify every expert outside the local rank. The sorted
+// route rows and aligned offsets already carry the local expert mapping.
+template <Device::Type kDev>
+__global__ void CountValidRoutesByExpertKernel(
+    const int* sorted_token_ids, const int* padded_offsets, int* compact_counts,
+    int num_experts, int pairs) {
+  const int expert = blockIdx.x;
+  if (expert >= num_experts || threadIdx.x != 0) return;
+  int count = 0;
+  for (int row = padded_offsets[expert]; row < padded_offsets[expert + 1]; ++row) {
+    const int pair = sorted_token_ids[row];
+    if (pair >= 0 && pair < pairs) ++count;
+  }
+  compact_counts[expert] = count;
+}
+
 // Gathers hidden states into a packed, expert-bucketed buffer. Each output
 // row `row` maps to `pair = sorted_token_ids[row]`, and its hidden state is
 // copied from the source token `pair / topk`. Rows pointing past the valid

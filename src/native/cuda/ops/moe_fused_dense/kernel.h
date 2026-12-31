@@ -229,26 +229,30 @@ class CudaMoeFusedDense : public MoeFusedDense {
 
     Check(Backend::MemsetAsync(compact_permutation, 0xFF,
                                pairs * sizeof(int), stream));
+    // Aligning with expert_map has already converted global route ids to local
+    // expert ids in sorted_token_ids/expert_ids. Build the padded offsets first,
+    // then count only valid rows in each bucket. Counting the original `ids`
+    // here is incorrect for EP because those ids are global.
+    Check(Backend::MemsetAsync(counts, 0,
+                               (num_experts + 1) * sizeof(int), stream));
+    moe_fused_dense_detail::CountAlignedExpertsKernel<Backend::kDeviceType>
+        <<<(blocks - 1) / 256 + 1, 256, 0, stream>>>(
+            reinterpret_cast<const int*>(expert_ids.data()), active_rows,
+            counts, num_experts, block_size_i);
+    moe_fused_dense_detail::ExclusivePrefixCountsKernel<Backend::kDeviceType>
+        <<<1, 1, 0, stream>>>(counts, offsets, num_experts);
     Check(Backend::MemsetAsync(compact_counts, 0,
                                (num_experts + 1) * sizeof(int), stream));
-    moe_fused_dense_detail::CountRoutesKernel<Backend::kDeviceType>
-        <<<(pairs - 1) / 256 + 1, 256, 0, stream>>>(
-            reinterpret_cast<const int*>(ids.data()), pairs, compact_counts,
-            num_experts);
+    moe_fused_dense_detail::CountValidRoutesByExpertKernel<Backend::kDeviceType>
+        <<<num_experts, 256, 0, stream>>>(
+            reinterpret_cast<const int*>(sorted_token_ids.data()), offsets,
+            compact_counts, num_experts, pairs);
     moe_fused_dense_detail::ExclusivePrefixCountsKernel<Backend::kDeviceType>
         <<<1, 1, 0, stream>>>(compact_counts, compact_offsets, num_experts);
 
     if (decode_shape) {
       // Build the aligned offsets only as a device-side lookup for the sorted
       // route rows. No expert counts are copied to the host in this branch.
-      Check(Backend::MemsetAsync(counts, 0,
-                                 (num_experts + 1) * sizeof(int), stream));
-      moe_fused_dense_detail::CountAlignedExpertsKernel<Backend::kDeviceType>
-          <<<(blocks - 1) / 256 + 1, 256, 0, stream>>>(
-              reinterpret_cast<const int*>(expert_ids.data()), active_rows,
-              counts, num_experts, block_size_i);
-      moe_fused_dense_detail::ExclusivePrefixCountsKernel<Backend::kDeviceType>
-          <<<1, 1, 0, stream>>>(counts, offsets, num_experts);
       DispatchFunc<List<DataType::kFloat16, DataType::kBFloat16>>(
           {static_cast<int64_t>(hidden_states.dtype())},
           [&](auto type_tag) {
