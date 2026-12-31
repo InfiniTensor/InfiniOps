@@ -3,6 +3,7 @@
 #include "../common/runtime.h"
 #include "../common/workspace.h"
 #include "../gemm/submission.h"
+#include "../copy/submission.h"
 
 #include "rgb_dw.h"
 
@@ -100,18 +101,24 @@ struct QueueDrain {
 };
 
 // CNNL 2.2.14 DIRECT on MLU590-M9D returned scratch-dependent dW.
-// A dense single image tiled by the filter admits a lossless permutation
-// into patch rows. Do not infer a lower input precision from FP32 values.
+// For non-overlapping, unpadded patches the packed matrix never exceeds
+// the original input size. Ignore unused edge pixels as in forward.
+// Do not infer a lower input precision from FP32 values.
 bool patch_gemm(const Contract::Args &a, const Contract::Attrs &attrs) {
-  if (!a.grad_weight || attrs.groups != 1 || a.input.size(0) != 1)
+  if (!a.grad_weight || attrs.groups != 1)
     return false;
   for (int d = 0; d < 2; ++d) {
     const auto kernel = a.weight.size(d + 2);
     if (attrs.stride[d] != static_cast<std::int64_t>(kernel) ||
-        attrs.padding[d] || attrs.dilation[d] != 1 || a.input.size(d + 2) % kernel)
+        attrs.padding[d] || attrs.dilation[d] != 1)
       return false;
   }
   return true;
+}
+
+bool single_tiled(const Contract::Args &a) {
+  return a.input.size(0) == 1 && a.input.size(2) % a.weight.size(2) == 0 &&
+         a.input.size(3) % a.weight.size(3) == 0;
 }
 
 bool fp32_allowed() {
@@ -131,20 +138,44 @@ void configure_fp32(cnnlMatMulDescriptor_t desc) {
 struct PatchProduct {
   Descriptor source, target;
   Transpose pack;
+  std::optional<cambricon::CopySubmission<true>> gather;
   std::size_t positions, taps;
   cambricon::GemmSubmission<true> gemm;
 
+  // Single-image contiguous NCHW is already [O,P]. For multiple
+  // images use the existing NHWC staging as a transposed [P,O] view.
+  Tensor gradient(const Contract::Args &a, void *nhwc) const {
+    const auto channels = a.weight.size(0);
+    if (a.input.size(0) == 1)
+      return {nullptr, {channels, positions}, DataType::kFloat32, a.input.device()};
+    return {nhwc, {channels, positions}, DataType::kFloat32, a.input.device(),
+            {1, static_cast<std::int64_t>(channels)}};
+  }
+
   explicit PatchProduct(const Contract::Args &a)
-      : source(descriptor(CNNL_LAYOUT_ARRAY, {int(a.input.size(1)), int(a.grad_out.size(2)),
-                            int(a.weight.size(2)), int(a.grad_out.size(3)), int(a.weight.size(3))})),
-        target(descriptor(CNNL_LAYOUT_ARRAY, {int(a.grad_out.size(2)), int(a.grad_out.size(3)),
-                            int(a.input.size(1)), int(a.weight.size(2)), int(a.weight.size(3))})),
-        pack(transpose_descriptor({1, 3, 0, 2, 4})),
-        positions(a.grad_out.size(2) * a.grad_out.size(3)), taps(a.input.numel() / positions),
-        gemm({nullptr, {a.weight.size(0), positions}, DataType::kFloat32, a.input.device()},
+      : positions(a.grad_out.numel() / a.weight.size(0)),
+        taps(a.weight.numel() / a.weight.size(0)),
+        gemm(gradient(a, nullptr),
              {nullptr, {positions, taps}, DataType::kFloat32, a.input.device()},
              {nullptr, {a.weight.size(0), taps}, DataType::kFloat32, a.input.device()},
-             configure_fp32) {}
+             configure_fp32) {
+    const auto &x = a.input;
+    const auto r = a.grad_out.size(2), s = a.grad_out.size(3), c = x.size(1);
+    const auto kh = a.weight.size(2), kw = a.weight.size(3);
+    if (single_tiled(a)) {
+      source = descriptor(CNNL_LAYOUT_ARRAY, {int(c), int(r), int(kh), int(s), int(kw)});
+      target = descriptor(CNNL_LAYOUT_ARRAY, {int(r), int(s), int(c), int(kh), int(kw)});
+      pack = transpose_descriptor({1, 3, 0, 2, 4});
+    } else {
+      // The row and image pitch include any trailing pixels. Copy only
+      // covered taps in [N,R,S,C,Kh,Kw] order, including the batch axis.
+      const std::int64_t w = x.size(3), plane = x.size(2) * w;
+      const Tensor::Strides strides{static_cast<std::int64_t>(c) * plane,
+          static_cast<std::int64_t>(kh) * w, static_cast<std::int64_t>(kw), plane, w, 1};
+      gather.emplace(DataType::kFloat32, strides, Tensor{nullptr,
+          {x.size(0), r, s, c, kh, kw}, DataType::kFloat32, x.device()});
+    }
+  }
 };
 
 #ifdef INFINIOPS_CAMBRICON_RGB_DW
@@ -155,7 +186,7 @@ bool use_ordered_rgb(const Contract::Args &a, const Contract::Attrs &attrs) {
   if (a.grad_input || a.input.size(1) != 3 || a.weight.size(0) != 1024 ||
       a.weight.size(2) != 14 || a.weight.size(3) != 14 ||
       positions < cambricon::rgb_dw::chunk || positions > cambricon::rgb_dw::max_positions ||
-      !patch_gemm(a, attrs))
+      !patch_gemm(a, attrs) || !single_tiled(a))
     return false;
   // Preserve the original device certification for the optional BANG kernel.
   int major, minor, patch;
@@ -210,7 +241,7 @@ public:
       // dW needs only the packed input and shared scratch. Other outputs
       // keep the pre-existing convolution and reduction implementations.
       if (!args.grad_input) weight_bytes_ = 0;
-      if (!args.grad_input && !args.grad_bias) grad_out_bytes_ = 0;
+      if (!args.grad_input && !args.grad_bias && args.input.size(0) == 1) grad_out_bytes_ = 0;
     }
     init_convolution(attrs);
     init_reduce(args);
@@ -252,14 +283,22 @@ public:
                 const_cast<void *>(args.grad_input->data()), scratch);
     }
     if (product_) {
-      // [C,R,Kh,S,Kw] -> [R,S,C,Kh,Kw]. dY is already [O,R*S]
-      // and GEMM writes [O,C*Kh*Kw] directly into the current dW binding.
+      // GEMM writes [O,C*Kh*Kw] directly into the current dW binding.
       auto &p = *product_;
-      transpose(p.pack.get(), p.source, args.input.data(), p.target, input, scratch);
+      Tensor patches{input, {p.positions, p.taps}, DataType::kFloat32, args.input.device()};
+      if (p.gather) {
+        const auto bytes = p.gather->workspace_size_in_bytes();
+        p.gather->execute(queue, bytes ? scratch : nullptr, bytes, args.input, patches);
+      } else {
+        transpose(p.pack.get(), p.source, args.input.data(), p.target, input, scratch);
+      }
       const auto bytes = p.gemm.workspace_size_in_bytes();
-      p.gemm.execute(queue, bytes ? scratch : nullptr, bytes, args.grad_out,
-                     {input, {p.positions, p.taps}, DataType::kFloat32, args.input.device()},
-                     *args.grad_weight, 1.f, 0.f);
+      if (args.input.size(0) == 1)
+        p.gemm.execute(queue, bytes ? scratch : nullptr, bytes, args.grad_out,
+                       patches, *args.grad_weight, 1.f, 0.f);
+      else
+        p.gemm.execute(queue, bytes ? scratch : nullptr, bytes, p.gradient(args, grad_out),
+                       patches, *args.grad_weight, 1.f, 0.f);
     } else if (args.grad_weight) {
       transpose(to_nhwc_.get(), input_, args.input.data(), input_nhwc_, input, scratch);
       check(cnnlConvolutionBackwardFilter(handle_.get(), nullptr, input_nhwc_.get(), input,
@@ -313,7 +352,7 @@ private:
       check(status, label);
       scratch_bytes_ = std::max(scratch_bytes_, bytes);
     };
-    if (!product_ || args.grad_input || args.grad_bias)
+    if (grad_out_bytes_)
       update(cnnlGetTransposeWorkspaceSize(handle_.get(), grad_out_.get(), to_nhwc_.get(), &bytes), "g pack");
     if (args.grad_input) {
       update(cnnlGetTransposeWorkspaceSize(handle_.get(), weight_.get(), to_nhwc_.get(), &bytes), "w pack");
@@ -328,8 +367,11 @@ private:
               grad_out_nhwc_.get(), convolution_.get(), input_nhwc_.get(),
               CNNL_CONVOLUTION_BWD_DATA_ALGO_DIRECT, &bytes), "dx workspace");
     if (product_) {
-      update(cnnlGetTransposeWorkspaceSize(handle_.get(), product_->source.get(),
-              product_->pack.get(), &bytes), "patch pack");
+      if (product_->gather)
+        scratch_bytes_ = std::max(scratch_bytes_, product_->gather->workspace_size_in_bytes());
+      else
+        update(cnnlGetTransposeWorkspaceSize(handle_.get(), product_->source.get(),
+                product_->pack.get(), &bytes), "patch pack");
       scratch_bytes_ = std::max(scratch_bytes_, product_->gemm.workspace_size_in_bytes());
     } else if (args.grad_weight)
       update(cnnlGetConvolutionBackwardFilterWorkspaceSize(handle_.get(), input_nhwc_.get(),
