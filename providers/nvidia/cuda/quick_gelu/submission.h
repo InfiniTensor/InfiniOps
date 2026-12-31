@@ -1,6 +1,7 @@
 // Ported from InfiniOps 1ca4777610d77e9063fffdb975ab35da8466104d, MIT.
 #pragma once
 
+#include <infini/ops/detail/device_properties.h>
 #include <infini/ops/runtime.h>
 #include <cuda_runtime_api.h>
 
@@ -67,8 +68,8 @@ public:
         current != input.device().index())
       return false;
     if (input.dtype() != DataType::kFloat32) {
-      cudaDeviceProp prop{};
-      if (cudaGetDeviceProperties(&prop, current) != cudaSuccess) return false;
+      device_properties::Architecture<cudaDeviceProp> prop{};
+      if (!device_properties::read(prop, current, cudaGetDeviceProperties, cudaSuccess)) return false;
       const int sm = 10 * prop.major + prop.minor;
       if (sm < (input.dtype() == DataType::kBFloat16 ? 80 : 53)) return false;
     }

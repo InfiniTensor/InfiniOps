@@ -37,10 +37,7 @@ void launch_bang_rms_norm_storage(StorageRmsNorm a, cnrtQueue_t queue) {
 namespace {
 struct Native final : Numeric<contracts::RmsNorm> {
   static Support supports(const Context &ctx, const Args &a, const Attrs &v) {
-    return eligible(ctx, a, v) ? Support::Yes() : Support::No("MLU RmsNorm exceeds device kernel domain");
-  }
-  static bool eligible(const Context &ctx, const Args &a, const Attrs &v) {
-    return domain(ctx, a, false) && a.input.dtype() == DataType::kFloat64;
+    return fp64_input(ctx, a);
   }
   void execute(const Context &ctx, const Args &a, const Attrs &v) override {
     launch_bang_rms_norm_storage({

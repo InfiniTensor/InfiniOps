@@ -43,11 +43,12 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::BatchNormBackward> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (!dense(a.input) || !dense(a.grad_out) ||
-                        !dense(a.saved_mean) || !dense(a.saved_invstd) ||
-                        (a.weight && !dense(*a.weight)) || (a.grad_input && !dense(*a.grad_input)) ||
-                        (a.grad_weight && !dense(*a.grad_weight)) || (a.grad_bias && !dense(*a.grad_bias)))
-        ? Support::Yes() : Support::No("AscendC BatchNormBackward requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (all_dense({&a.input, &a.grad_out, &a.saved_mean, &a.saved_invstd,
+                   a.weight ? &*a.weight : nullptr, a.grad_input ? &*a.grad_input : nullptr,
+                   a.grad_weight ? &*a.grad_weight : nullptr, a.grad_bias ? &*a.grad_bias : nullptr}))
+      return Support::No("domain.layout: requires at least one non-contiguous tensor");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     const auto &x = a.input.strides();

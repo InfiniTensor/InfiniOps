@@ -1,4 +1,5 @@
 #pragma once
+#include <infini/ops/detail/device_properties.h>
 #include "../common/context_guard.h"
 #include "submission.h"
 #include INFINIOPS_METAX_GEMM_PROFILE
@@ -79,10 +80,10 @@ inline std::shared_ptr<Lane> prepare(const Context &ctx, const Gemm::Args &args,
   if (!ctx.stream || !projection(args, attrs)) return {};
   static thread_local std::weak_ptr<Lane> last;
   if (auto lane = last.lock(); lane && lane->matches(ctx)) return lane;
-  mcDeviceProp_t prop{};
+  device_properties::DeviceName<mcDeviceProp_t> prop{};
   int version = 0;
   if (mcRuntimeGetVersion(&version) != mcSuccess ||
-      mcGetDeviceProperties(&prop, static_cast<int>(ctx.device.index())) != mcSuccess)
+      !device_properties::read(prop, static_cast<int>(ctx.device.index()), mcGetDeviceProperties, mcSuccess))
     throw std::runtime_error("MetaX GEMM graph capability query failed");
   if (version != runtime_version || std::strcmp(prop.name, device_name)) return {};
   auto lane = std::make_shared<Lane>(ctx);

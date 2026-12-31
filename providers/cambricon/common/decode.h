@@ -1,5 +1,6 @@
 #pragma once
 
+#include <infini/ops/detail/device_properties.h>
 #include <infini/ops/runtime.h>
 #include <cambricon_decode_profile.h>
 #include <cnrt.h>
@@ -11,10 +12,10 @@ namespace infini::ops::cambricon::decode {
 // describes BF16 decode only, not arbitrary BANG or CNNL programs.
 inline bool runtime_matches(const Context &ctx) {
   int current = -1;
-  cnrtDeviceProp_t prop{};
+  device_properties::DeviceName<cnrtDeviceProp_t> prop{};
   if (!ctx.stream || cnrtGetDevice(&current) != cnrtSuccess ||
       current != ctx.device.index() ||
-      cnrtGetDeviceProperties(&prop, current) != cnrtSuccess ||
+      !device_properties::read(prop, current, cnrtGetDeviceProperties, cnrtSuccess) ||
       std::strcmp(prop.name, device) != 0)
     return false;
   int major = 0, minor = 0, patch = 0;

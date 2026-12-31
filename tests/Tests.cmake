@@ -412,3 +412,60 @@ foreach(_op IN ITEMS batch_norm_inference max_pool2d)
     add_test(NAME cpu_${_op}_boundaries COMMAND test_${_op}_boundaries)
   endif()
 endforeach()
+
+# Generator fixtures do not require a vendor SDK or a device.
+foreach(_test package_identity provider_generation provider_coverage generated_audit generated_aten generated_flashinfer
+    flashinfer_pack aten_catalog aten_pack aten_semantics aten_metadata_roles aten_properties
+    aten_narrow aten_defaults aten_preferences aten_extension aten_precision aten_positive
+    master_pack master_pack_indices aten_state_pack aten_layout_pack aten_routing aten_marlin_pack master_equivalence compare_runner_paths)
+  add_test(NAME ${_test} COMMAND "${Python3_EXECUTABLE}" -B
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_${_test}.py")
+endforeach()
+if(UNIX)
+  add_test(NAME device_matrix COMMAND "${Python3_EXECUTABLE}" -B
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_device_matrix.py")
+endif()
+
+add_executable(infiniops_device_properties tests/test_device_properties.cc)
+target_compile_features(infiniops_device_properties PRIVATE cxx_std_17)
+target_include_directories(infiniops_device_properties PRIVATE include)
+target_link_libraries(infiniops_device_properties PRIVATE Threads::Threads)
+add_test(NAME static_device_properties COMMAND infiniops_device_properties)
+
+add_executable(infiniops_storage_rebind tests/test_storage_rebind.cc)
+target_compile_features(infiniops_storage_rebind PRIVATE cxx_std_17)
+target_include_directories(infiniops_storage_rebind PRIVATE include)
+target_link_libraries(infiniops_storage_rebind PRIVATE InfiniRT::infinirt)
+add_test(NAME storage_rebind COMMAND infiniops_storage_rebind)
+add_test(NAME storage_aten_reference COMMAND "${Python3_EXECUTABLE}" -B
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_storage_reference.py" "$<TARGET_FILE:infiniops_storage_rebind>")
+set_tests_properties(storage_aten_reference PROPERTIES SKIP_RETURN_CODE 77)
+
+add_executable(infiniops_functional_metadata tests/test_functional_metadata.cc)
+target_compile_features(infiniops_functional_metadata PRIVATE cxx_std_17)
+target_include_directories(infiniops_functional_metadata PRIVATE include)
+target_link_libraries(infiniops_functional_metadata PRIVATE InfiniRT::infinirt)
+add_test(NAME functional_metadata COMMAND infiniops_functional_metadata)
+
+foreach(_test functional_contractions functional_windows functional_geometry)
+  add_executable(infiniops_${_test} tests/${_test}.cc)
+  target_compile_features(infiniops_${_test} PRIVATE cxx_std_17)
+  target_include_directories(infiniops_${_test} PRIVATE include)
+  target_link_libraries(infiniops_${_test} PRIVATE InfiniRT::infinirt)
+  add_test(NAME ${_test} COMMAND infiniops_${_test})
+endforeach()
+
+option(INFINIOPS_TEST_TORCH_METADATA "Compare metadata helpers with host PyTorch shapes" OFF)
+if(INFINIOPS_TEST_TORCH_METADATA)
+  set(_oracle_source "${CMAKE_CURRENT_BINARY_DIR}/torch_metadata_reference.cc")
+  add_custom_command(OUTPUT "${_oracle_source}"
+    COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/torch_metadata_reference.py"
+            "${_oracle_source}"
+    DEPENDS "${PROJECT_SOURCE_DIR}/tests/torch_metadata_reference.py"
+    VERBATIM)
+  add_executable(infiniops_torch_metadata_reference "${_oracle_source}")
+  target_compile_features(infiniops_torch_metadata_reference PRIVATE cxx_std_17)
+  target_include_directories(infiniops_torch_metadata_reference PRIVATE include)
+  target_link_libraries(infiniops_torch_metadata_reference PRIVATE InfiniRT::infinirt)
+  add_test(NAME torch_metadata_reference COMMAND infiniops_torch_metadata_reference)
+endif()

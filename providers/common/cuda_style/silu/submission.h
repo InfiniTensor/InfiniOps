@@ -11,6 +11,11 @@ struct SiluKernelPolicy {
   static constexpr auto metadata_error = "CudaSilu metadata copy failed";
   static constexpr auto dispatch_name = "CudaSilu::operator()";
 
+  template <Device::Type device, class Storage>
+  __device__ Storage apply(Storage value) const {
+    return silu_detail::Silu<device>(value);
+  }
+
   template <Device::Type device>
   static int block_size() {
     return RuntimeUtils<device>::GetOptimalBlockSize();
@@ -23,6 +28,6 @@ struct SiluKernelPolicy {
 };
 
 template <class Backend>
-using SiluSubmission = UnarySubmission<Backend, SiluKernelPolicy>;
+using SiluSubmission = UnarySubmission<Backend, SiluKernelPolicy, AllFloatTypes, true>;
 
 } // namespace infini::ops::cuda_style

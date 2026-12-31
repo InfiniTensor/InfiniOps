@@ -1,5 +1,7 @@
 # ATen 算子包
 
+批量接入第三方算子库时，参见[生成式 Provider 的映射、回退与验证](GENERATED-PROVIDERS.md)。
+
 `common/aten/operators` 在构建时绑定一种 InfiniRT 设备。调用者使用契约生成的
 C++ 入口和预分配的输出。ATen 和厂商内核是实现细节。公共头文件、派发和调优
 无需了解上层框架、模型或业务阶段。
@@ -67,6 +69,21 @@ build-aten/infiniops_shared_suites --device cpu --include-registered --profile-n
 | ascend | `-DINFINIOPS_ATEN_NPU=$NPU_ROOT -DINFINIOPS_ATEN_ASCENDC_ARCH=dav-c220` |
 | hygon | `-DINFINIOPS_ATEN_DTK_ARCH=gfx936` |
 
+### 选择实现
+
+`INFINIOPS_ATEN_MODE` 默认为 `manual`，保留手写实现和上表的可选设备内核。
+`generated` 保留设备和流支持，跳过手写加速内核。可用
+`INFINIOPS_ATEN_EXTENSION_UNITS` 显式追加提供扩展注册的单元，例如 `delta`。
+`both` 同时编入手写实现和生成映射。CPU、NVIDIA、沐曦和海光的
+`training.cc` 已注册 `activation/gelu_backward` 与 `reduction/softmax_backward`，
+因此 `both` 在这些设备上排除这两个生成映射，避免重复注册同一实现 ID。
+如需指定测试这两项生成映射，请单独使用 `generated` 构建。昇腾和寒武纪
+跳过该手写训练组，生成映射仍受设备注册与类型检查约束。
+
+生成实现先在独立 SDK 核验。已有同设备实现时，生成映射作为扩展参与选择。
+尚无实现的契约可能由生成映射提供默认实现。切换模式后检查生成清单、
+实际注册和显式流，再决定是否用于训练。
+
 ### 独立流测试
 
 [流测试](../tests/test_aten_stream/)通过公开接口执行 Bias Activation，分别覆盖
@@ -96,7 +113,7 @@ python3 tests/test_aten_stream/run.py --device cuda:0 --library build-stream/lib
 
 ## 训练基础算子的可选 ATen 实现
 
-选择 `common/aten/operators` 时，可用 `Policy{std::string("aten.") + Contract::key}`
+选择 `common/aten/operators` 的 `manual` 或 `both` 模式时，可用 `Policy{std::string("aten.") + Contract::key}`
 显式选择以下契约。此组只接受连续 FP32。沿用包的设备检查、借用视图、流守卫及
 禁用自动混合精度的规则。CPU 与映射到 ATen CUDA 的运行时可注册，使用
 PrivateUse1 的目标不注册这一组，以免回到插件。未改变原生设备包的默认选择。
@@ -120,3 +137,36 @@ ctest --test-dir build-aten-check --output-on-failure
 
 设备发布前应在目标运行时验证算子符号、外部流、重绑和数值误差。
 CPU 测试不代表加速器性能。需要避免中间张量的融合注意力应直接选用对应的注意力提供者。
+
+## 可选的存储类型探测
+
+在生成模式中，默认保留宽无符号类型和私有后端 FP64 的保守限制。需要扩展支持时，
+从本次检出的契约、映射和测试生成探测计划。在目标 SDK 的空闲设备上单独执行，
+再把报告作为配置输入。下面以已通过可见性掩码隔离的单张 NVIDIA 卡为例。
+
+```sh
+python3 -B tools/probe_aten_types.py --output plan.json plan nvidia
+python3 -B tools/probe_aten_types.py --output capabilities.json run plan.json cuda:0
+```
+
+在原有 ATen 构建参数中追加
+`-DINFINIOPS_GENERATED_aten_CAPABILITIES="$PWD/capabilities.json"`。
+沐曦、海光使用各自的计划和 CUDA 兼容设备，昇腾、寒武纪分别使用 npu 和 mlu 设备。
+Linux 探测进程记录设备型号、Torch 编译配置摘要、SDK 根目录，以及映射的 Torch
+与后端组件文件摘要。配置阶段只检查文件，无需导入 Torch 或占用设备。设备架构、
+插件、运行库、安装位置或构建环境变化时须在目标环境重测。计划与报告随构建产物
+一起保存，不能跨环境复用。报告摘要用于发现意外变化，须在可信主机上运行。
+
+探测在独立流上调用目标重载。对每个非空样本，从逻辑值和期望结果重新构造连续、
+带填充和增加批维的布局，适用时改变轴写法或调度属性。FP64 另外执行低位扰动，
+在连续主机张量上生成双精度参考。私有后端要求直接设备注册。
+每行的 `checks` 包含各布局在普通和精度检查时的状态及错误详情，分别标记
+替换输出、输入修改、两端保护区或填充区修改、数值误差与低位丢失。
+行级 `reason` 仅展示首个错误，不能用于推断其他布局的能力。
+
+以契约和有序类型元组为单位，分别考核连续、非连续和空输出。每个非空布局域
+内的所有变体验证通过才可开放对应的候选。空样本仅验证无写入，不能独立授予
+或撤销非空精度资格。生成清单的 `tested_domains` 记录通过的域，版本排除、
+精度与属性保护仍有优先权。未验证的组合继续拒绝。
+该报告仅用于生成候选，发布前仍须对实际编译的 SDK 运行显式流测试，同时验证
+公开入口和指定实现。详见[测试说明](../testing/README.md)。

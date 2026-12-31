@@ -1,3 +1,4 @@
+#include <infini/ops/detail/device_properties.h>
 #include <infini/ops/contracts/causal_conv1d.h>
 
 #include "../../../common/cuda_style/causal_conv1d/domain.h"
@@ -14,9 +15,9 @@ Support qualify(const Context &context, const Contract::Args &args) {
       args.initial_state_indices, args.final_state_indices);
   if (!geometry) return geometry;
   int current = -1;
-  cudaDeviceProp property{};
+  device_properties::LaunchLimits<cudaDeviceProp> property{};
   if (cudaGetDevice(&current) != cudaSuccess || current != context.device.index() ||
-      cudaGetDeviceProperties(&property, current) != cudaSuccess || property.maxThreadsPerBlock < 1)
+      !device_properties::read(property, current, cudaGetDeviceProperties, cudaSuccess) || property.maxThreadsPerBlock < 1)
     return Support::No("pinned state provider requires the owning NVIDIA device and native block capability");
   return Support::Yes();
 }

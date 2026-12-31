@@ -17,6 +17,41 @@ std::string quote(const std::string &value) {
   }
   return out + "\"";
 }
+// Providers may qualify a rejection with a stable "domain.<category>: "
+// prefix. Unstructured third-party messages stay intact, without guessing
+// a cause from their prose or interpreting C++ expressions.
+std::string reason_code(const NotQualified &miss, bool named) {
+  const std::string_view text = miss.what();
+  const auto separator = text.find(": ");
+  if (text.substr(0, 7) == "domain." && separator != std::string_view::npos && separator > 7)
+    return std::string(text.substr(0, separator));
+  return named ? "provider_domain" : "default_domain";
+}
+
+template<class T>
+void write_array(const std::vector<T> &values) {
+  std::cout << '[';
+  for (std::size_t i = 0; i < values.size(); ++i)
+    std::cout << (i ? "," : "") << values[i];
+  std::cout << ']';
+}
+
+void write_bindings(const NotQualified &miss) {
+  std::cout << ",\"bindings\":[";
+  bool comma = false;
+  for (const auto &tensor : miss.bindings) {
+    std::cout << (comma ? "," : "") << "{\"name\":" << quote(tensor.name)
+              << ",\"dtype\":" << quote(tensor.dtype)
+              << ",\"address_mod_16\":" << tensor.offset_mod_16 << ",\"shape\":";
+    write_array(tensor.shape);
+    std::cout << ",\"strides\":";
+    write_array(tensor.strides);
+    std::cout << '}';
+    comma = true;
+  }
+  std::cout << ']';
+}
+
 // Type-correct, isolated storage for binding validation. No runtime or device
 // operations, even for contracts absent from the installed SDK.
 class MetadataSession final : public Session {
@@ -47,13 +82,17 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
   try {
     RunnerOptions options;
     bool keep_going = false, native_only = false, profile = false;
-    bool require_stream = false;
+    bool require_stream = false, profile_functional = false;
+    bool require_public = false, public_dtype_probes = false;
     std::size_t failures = 0;
     bool include_registered = false, list_providers = false, dtype_coverage = false;
     for (int i = 1; i < argc; ++i) {
       std::string arg = argv[i];
+      if (arg == "--require-public") { require_public = true; continue; }
+      if (arg == "--public-dtype-probes") { public_dtype_probes = dtype_coverage = true; continue; }
       if (arg == "--require-explicit-stream") { require_stream = true; continue; }
       if (arg == "--check-contracts") { options.contracts_only = true; continue; }
+      if (arg == "--profile-functional") { profile_functional = true; continue; }
       if (arg == "--profile-native") { profile = native_only = true; continue; }
       if (arg == "--native-only") { native_only = true; continue; }
       if (arg == "--keep-going") { keep_going = true; continue; }
@@ -81,6 +120,12 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
     const auto runner = std::find_if(runners.begin(), runners.end(), [&](const auto &r) { return r.device == options.device; });
     if (runner == runners.end()) throw std::runtime_error("runner_not_compiled: " + options.device);
     const auto &registry = local_registry ? *local_registry : sdk::global_registry();
+    if ((require_public || public_dtype_probes) && (list_providers || options.contracts_only ||
+                                                    options.explicit_provider || local_registry))
+      throw std::invalid_argument("public coverage requires the global default execution path");
+    if (profile_functional && (list_providers || options.contracts_only ||
+                               options.explicit_provider || local_registry))
+      throw std::invalid_argument("--profile-functional requires the global default execution path");
     if (profile && (list_providers || options.contracts_only))
       throw std::invalid_argument("--profile-native requires test execution");
     if (native_only) {
@@ -127,6 +172,9 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
         auto ids = entry.providers(registry, runner->device_type);
         std::sort(ids.begin(), ids.end());
         std::cout << "{\"contract\":" << quote(entry.contract_key) << ",\"device\":" << quote(options.device)
+                  << ",\"access\":" << quote(ids.empty() ? "unsupported" :
+                       !registry.has_default(entry.contract_key, runner->device_type) ? "explicit_only" :
+                       registry.has_domain_default(entry.contract_key, runner->device_type) ? "restricted" : "public")
                   << ",\"fixture\":" << quote(entry.format) << ",\"providers\":[";
         for (std::size_t i = 0; i < ids.size(); ++i)
           std::cout << (i ? "," : "") << quote(ids[i]);
@@ -173,6 +221,13 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
       throw std::runtime_error("runner_device_mismatch: factory returned a different device/index");
     if (require_stream && !session->stream())
       throw std::runtime_error("explicit_stream_required: session returned a null stream");
+    // Coverage of a named implementation never certifies the public entry.
+    // A strict release run also catches a default disappearing altogether.
+    auto public_required = [&](const SuiteCase &entry) {
+      if (options.explicit_provider || local_registry || !required(entry)) return false;
+      if (entry.dtype_probe && !public_dtype_probes) return false;
+      return require_public || !entry.providers || registry.has_default(entry.contract_key, runner->device_type);
+    };
     const auto mandatory = std::count_if(selected.begin(), selected.end(), [&](const auto *e) { return required(*e); });
     std::cout << "{\"record\":\"run_manifest\",\"catalog_cases\":" << cases.size()
               << ",\"explicit_stream\":" << (session->stream() ? "true" : "false")
@@ -185,10 +240,12 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
       if (!required(*selected[i])) continue;
       if (comma) std::cout << ',';
       comma = true;
-      std::cout << "{\"case\":" << quote(selected[i]->id) << ",\"case_hash\":" << quote(selected[i]->case_hash) << '}';
+      std::cout << "{\"case\":" << quote(selected[i]->id) << ",\"case_hash\":" << quote(selected[i]->case_hash)
+                << ",\"public_required\":" << (public_required(*selected[i]) ? "true" : "false") << '}';
     }
     std::cout << "]}\n";
     std::size_t probe_pass = 0, probe_miss = 0;
+    std::size_t public_invocations = 0, public_missing = 0;
     std::size_t executed = 0, rejected = 0, unsupported = 0, unexecuted = 0;
     // A case may be outside a narrow implementation's domain. Each named
     // implementation still needs a successful result for this contract.
@@ -202,9 +259,11 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
       if (options.explicit_provider) policies.push_back(options.provider);
       else {
         if (entry.providers) policies = entry.providers(registry, session->device().type());
-        if (!entry.dtype_probe && (!entry.providers || (!policies.empty() && registry.has_default(entry.contract_key, session->device().type()))))
+        if ((!entry.dtype_probe || public_dtype_probes) && (!entry.providers ||
+            (!policies.empty() && registry.has_default(entry.contract_key, session->device().type()))))
           policies.push_back({}); // Never promote an explicit-only implementation.
       }
+      const auto public_before_case = public_invocations;
       const auto checked_before_case = executed + rejected;
       for (const auto &policy : policies) {
         const auto key = std::make_pair(entry.contract_key, policy);
@@ -219,23 +278,26 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
         // provider accepts it. An explicitly requested case remains strict.
         if (!required(entry)) invocation.explicit_provider = false;
         invocation.functional_default = !local_registry && policy.empty();
-        invocation.check_default_support = entry.domain_case;
+        invocation.check_default_support = entry.domain_case || (entry.dtype_probe && policy.empty());
+        const char *entry_kind = invocation.functional_default ? "functional_default" :
+                                 policy.empty() ? "local_default" : "provider";
         session->record_provider(entry.rejection ? policy : std::string{});
         std::string timing;
         try {
           entry.invoke(registry, *session, invocation);
           session->finish();
-          if (profile && !policy.empty() && !entry.rejection) {
+          const bool direct = profile_functional && invocation.functional_default;
+          if (!entry.rejection && (direct || (profile && !policy.empty()))) {
             // Recreate storage and verify results for every sample, including
             // in-place inputs, RNG state and accumulator storage.
-            invocation.explicit_provider = true;
-            timing = ",\"synchronized_call_us\":[";
+            invocation.explicit_provider = !direct;
+            timing = direct ? ",\"synchronized_functional_us\":[" : ",\"synchronized_call_us\":[";
             for (int i = 0; i < 7; ++i) {
               double elapsed = -1;
               invocation.elapsed_us = &elapsed;
               entry.invoke(registry, *session, invocation);
               session->finish();
-              if (session->provider_id() != policy || elapsed < 0)
+              if (session->provider_id() != (direct ? "policy_default" : policy) || elapsed < 0)
                 throw std::runtime_error("invalid timed provider invocation");
               if (i) timing += ",";
               timing += std::to_string(elapsed);
@@ -246,8 +308,14 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
         catch (const NotQualified &e) {
           session->finish();
           std::cout << "{\"status\":\"not_qualified\",\"case\":" << quote(entry.id)
-                    << ",\"provider\":" << quote(policy) << ",\"reason\":" << quote(e.what())
-                    << ",\"device\":" << quote(options.device) << ",\"device_index\":" << options.device_index
+                    << ",\"entry\":" << quote(entry_kind)
+                    << ",\"phase\":\"qualification\",\"reason_code\":"
+                    << quote(reason_code(e, !policy.empty()))
+                    << ",\"fixture_kind\":" << quote(entry.dtype_probe ? "dtype_probe" :
+                                                       entry.domain_case ? "domain" : "base")
+                    << ",\"provider\":" << quote(policy) << ",\"reason\":" << quote(e.what());
+          write_bindings(e);
+          std::cout << ",\"device\":" << quote(options.device) << ",\"device_index\":" << options.device_index
                     << ",\"case_hash\":" << quote(entry.case_hash) << ",\"build_expected_sdk\":" << sdk_fingerprint() << ",\"qualification\":\"development\",\"runtime_identity\":\"unverified\"}\n";
           continue;
         }
@@ -261,12 +329,13 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
                     << ",\"device\":" << quote(options.device)
                     << ",\"device_index\":" << options.device_index
                     << ",\"provider\":" << quote(policy)
-                    << ",\"entry\":" << quote(invocation.functional_default ? "functional_default" :
-                                           policy.empty() ? "local_default" : "provider")
+                    << ",\"entry\":" << quote(entry_kind)
+                    << ",\"phase\":\"invocation\",\"reason_code\":\"invocation_error\""
                     << ",\"reason\":" << quote(e.what())
                     << ",\"build_expected_sdk\":" << sdk_fingerprint() << "}\n";
           continue;
         }
+        if (invocation.functional_default) ++public_invocations;
         if (!entry.rejection && !policy.empty()) {
           if (session->provider_id() != policy)
             throw std::runtime_error("provider_mismatch: " + entry.id + " expected " + policy);
@@ -278,11 +347,14 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
                   << ",\"device\":" << quote(options.device)
                   << ",\"device_index\":" << options.device_index << ",\"case\":" << quote(entry.id)
                   << ",\"case_hash\":" << quote(entry.case_hash) << ",\"provider\":" << quote(session->provider_id())
-                  << ",\"entry\":" << quote(invocation.functional_default ? "functional_default" :
-                                       policy.empty() ? "local_default" : "provider")
+                  << ",\"entry\":" << quote(entry_kind)
                   << timing << ",\"build_expected_sdk\":" << sdk_fingerprint() << ",\"qualification\":\"development\",\"runtime_identity\":\"unverified\"}\n";
         if (entry.rejection) ++rejected;
         else ++executed;
+      }
+      if (public_required(entry) && public_before_case == public_invocations) {
+        ++public_missing;
+        std::cerr << "required_public_not_executed: " << entry.id << '\n';
       }
       if (entry.dtype_probe) {
         if (executed + rejected > checked_before_case) ++probe_pass;
@@ -306,13 +378,14 @@ int run_test_runner(int argc, char **argv, const std::vector<RunnerDescriptor> &
       return 2;
     }
     if (!executed) throw std::runtime_error("zero_execution: no supported case executed");
-    if (unsupported || unexecuted || missing) {
+    if (unsupported || unexecuted || missing || public_missing) {
       std::cerr << "INCOMPLETE executed=" << executed << " unsupported=" << unsupported
                 << " unexecuted=" << unexecuted << " missing_providers=" << missing << '\n';
       return 3;
     }
     std::cout << "{\"record\":\"run_summary\",\"status\":\"development_pass\",\"selected_cases\":" << selected.size()
               << ",\"dtype_cases_passed\":" << probe_pass << ",\"dtype_cases_unqualified\":" << probe_miss
+              << ",\"public_invocations\":" << public_invocations
               << ",\"verified_contract_providers\":" << coverage.size()
               << ",\"executed_invocations\":" << executed << ",\"expected_rejections\":" << rejected << ",\"unsupported_cases\":0}\n";
     std::cout << "DEVELOPMENT_PASS device=" << options.device << " selected_cases=" << selected.size()

@@ -182,38 +182,48 @@ void reformat(aclrtStream stream, scratch::DeviceScratch::Lease &arena,
 
 } // namespace
 
-bool supports(const Tensor &q, const Tensor &k, const Tensor &v,
+static Support binding_support(const Tensor &q, const Tensor &k, const Tensor &v,
               const Tensor &cq, const Tensor &ck, const std::optional<Tensor> &pages,
               int64_t max_q, int64_t max_k, std::optional<double> scale,
               bool causal, const std::vector<int64_t> &window, const Tensor &out) {
-  if ((q.dtype() != DataType::kFloat16 && q.dtype() != DataType::kBFloat16) ||
-      q.size(2) > 256 || (scale && !std::isfinite(*scale)) ||
-      (!causal && (window[0] >= 0 || window[1] >= 0)))
-    return false;
+  if (q.dtype() != DataType::kFloat16 && q.dtype() != DataType::kBFloat16)
+    return Support::No("domain.dtype: BSH requires FP16 or BF16 queries");
+  if (q.size(2) > 256)
+    return Support::No("domain.shape: BSH head width exceeds 256");
+  if ((scale && !std::isfinite(*scale)) || (!causal && (window[0] >= 0 || window[1] >= 0)))
+    return Support::No("domain.attribute: BSH needs finite scale and causal windowing");
   if (pages && !pages->IsContiguous())
-    return false;
+    return Support::No("domain.layout: BSH page table must be contiguous");
   const auto width = q.size(2), batch = cq.size(0) - 1;
-  if (!q.size(0) || !k.size(0) || !width || width % 16 != 0 ||
-      q.size(1) > index_limit / width || q.size(0) > index_limit ||
+  if (!q.size(0) || !k.size(0) || !width || width % 16 != 0)
+    return Support::No("domain.shape: BSH needs nonempty Q/K and width divisible by 16");
+  if (q.size(1) > index_limit / width || q.size(0) > index_limit ||
       batch > q.size(0) || std::uint64_t(max_q) > q.size(0))
-    return false;
+    return Support::No("domain.shape: BSH query bounds exceeded");
   if (pages) {
     if (k.size(1) != 256 || !pages->size(1) || pages->size(1) > index_limit / k.size(1) ||
         std::uint64_t(max_k) > pages->size(1) * k.size(1))
-      return false;
+      return Support::No("domain.shape: BSH requires 256-token pages and bounded key count");
   } else if (k.size(0) > index_limit || std::uint64_t(max_k) > k.size(0)) {
-    return false;
+    return Support::No("domain.shape: BSH key bounds exceeded");
   }
   if (!packed_heads(q) || (pages ? !k.IsContiguous() || !v.IsContiguous()
                                 : !packed_heads(k) || !packed_heads(v)) ||
       !cq.IsContiguous() || !ck.IsContiguous() || !out.IsContiguous())
-    return false;
+    return Support::No("domain.layout: BSH requires packed heads and contiguous indices and output");
   const Tensor *tensors[]{&q, &k, &v, &cq, &ck, &out, pages ? &*pages : nullptr};
   for (const auto *tensor : tensors) {
     if (tensor && !rules::stateful_detail::view(*tensor, false, false))
-      return false;
+      return Support::No("domain.layout: unsupported BSH tensor view");
   }
-  return true;
+  return Support::Yes();
+}
+
+bool supports(const Tensor &q, const Tensor &k, const Tensor &v,
+              const Tensor &cq, const Tensor &ck, const std::optional<Tensor> &pages,
+              int64_t max_q, int64_t max_k, std::optional<double> scale,
+              bool causal, const std::vector<int64_t> &window, const Tensor &out) {
+  return bool(binding_support(q, k, v, cq, ck, pages, max_q, max_k, scale, causal, window, out));
 }
 
 void submit(void *execution_stream, const Tensor &q, const Tensor &k, const Tensor &v,
@@ -355,12 +365,11 @@ void ascend_aclnn_flash_attn_varlen_bsh::publish(sdk::Registry &registry) {
         if (training::requested(args))
           return training::supports(context, args, attrs) ? Support::Yes() : Support::No("provider rejected training metadata");
 #endif
-        if (args.alibi_slopes || args.softmax_lse ||
-            !supports(args.q, args.k, args.v, args.cu_seqlens_q, args.cu_seqlens_k,
-                      args.block_table, attrs.max_seqlen_q, attrs.max_seqlen_k,
-                      attrs.softmax_scale, attrs.causal, attrs.window_size, args.out))
-          return Support::No("provider rejected metadata");
-        return Support::Yes();
+        if (args.alibi_slopes || args.softmax_lse)
+          return Support::No("domain.optional: BSH does not provide ALiBi or saved LSE");
+        return binding_support(args.q, args.k, args.v, args.cu_seqlens_q, args.cu_seqlens_k,
+                               args.block_table, attrs.max_seqlen_q, attrs.max_seqlen_k,
+                               attrs.softmax_scale, attrs.causal, attrs.window_size, args.out);
       },
       [](const Context &, const Contract::Args &, const Contract::Attrs &) {
         return std::make_unique<BshAttentionPlan>();

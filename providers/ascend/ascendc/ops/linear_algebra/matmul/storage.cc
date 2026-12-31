@@ -25,9 +25,14 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::Matmul> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (wide(a.out) && all_dense({&a.input, &a.other, &a.out}) &&
-                        a.input.ndim() >= 2 && a.other.ndim() >= 2 && a.out.ndim() <= 3)
-        ? Support::Yes() : Support::No("AscendC Matmul requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (!wide(a.out)) return Support::No("domain.dtype: out must use FP64");
+    if (!all_dense({&a.input, &a.other, &a.out}))
+      return Support::No("domain.layout: requires dense tensor arguments");
+    if (a.input.ndim() < 2) return Support::No("domain.shape: input requires rank >= 2");
+    if (a.other.ndim() < 2) return Support::No("domain.shape: other requires rank >= 2");
+    if (a.out.ndim() > 3) return Support::No("domain.shape: out requires rank <= 3");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     const int ta = 0, tb = 0;

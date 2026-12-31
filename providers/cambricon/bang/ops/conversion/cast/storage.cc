@@ -26,10 +26,11 @@ void launch_bang_cast_storage(StorageCast a, cnrtQueue_t queue) {
 namespace {
 struct Native final : Numeric<contracts::Cast> {
   static Support supports(const Context &ctx, const Args &a, const Attrs &v) {
-    return eligible(ctx, a, v) ? Support::Yes() : Support::No("MLU Cast exceeds device kernel domain");
-  }
-  static bool eligible(const Context &ctx, const Args &a, const Attrs &v) {
-    return domain(ctx, a, false) && floating(a.input) && !floating(a.out) && a.out.dtype() != DataType::kFloat64;
+    if (auto status = domain(ctx, a, false); !status) return status;
+    if (!floating(a.input)) return Support::No("domain.dtype: input requires floating storage");
+    if (floating(a.out)) return Support::No("domain.dtype: out is covered by floating kernels");
+    if (a.out.dtype() == DataType::kFloat64) return Support::No("domain.dtype: output must exclude FP64");
+    return Support::Yes();
   }
   void execute(const Context &ctx, const Args &a, const Attrs &v) override {
     launch_bang_cast_storage({

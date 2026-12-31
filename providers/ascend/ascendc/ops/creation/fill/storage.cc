@@ -14,8 +14,10 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::Fill> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (integral(a.out) && dense(a.out))
-        ? Support::Yes() : Support::No("AscendC Fill requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (!integral(a.out)) return Support::No("domain.dtype: output requires integer storage");
+    if (!dense(a.out)) return Support::No("domain.layout: out must be dense");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     check(aclrtlaunch_infini_storage_fill(1, static_cast<aclrtStream>(c.stream),

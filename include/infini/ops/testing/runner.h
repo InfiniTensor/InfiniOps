@@ -126,7 +126,24 @@ private:
 };
 // This signal exits before result comparison. No kernel ran.
 struct MetadataChecked {};
-struct NotQualified : std::runtime_error { using std::runtime_error::runtime_error; };
+struct NotQualified : std::runtime_error {
+  using std::runtime_error::runtime_error;
+  struct Binding {
+    std::string name, dtype;
+    std::vector<std::size_t> shape;
+    std::vector<std::ptrdiff_t> strides;
+    std::size_t offset_mod_16;
+  };
+  std::vector<Binding> bindings;
+  void describe(const char *name, const Tensor &t) {
+    const auto *type = rt::kDataTypeToDesc.find(t.dtype());
+    const auto shape = t.shape();
+    const auto strides = t.strides();
+    bindings.push_back({name, type ? std::string(*type) : "unknown",
+                        {shape.begin(), shape.end()}, {strides.begin(), strides.end()},
+                        reinterpret_cast<std::uintptr_t>(t.data()) % 16});
+  }
+};
 // SDKs built on an older RT can still compile a catalog containing unselected
 // boolean cases. A selected case must use a real boolean dtype.
 template <class DType = DataType>
@@ -178,25 +195,35 @@ void run_contract_case(const sdk::Registry &registry, Session &session, const Ru
   }
   if (!options.explicit_provider && (!options.provider.empty() || options.check_default_support)) {
     auto qualified = registry.can_prepare<Contract>(ctx, args, attrs, policy);
-    if (!qualified) throw NotQualified(qualified.reason);
+    if (!qualified) {
+      // Capture only rejected metadata, never addresses, contents or device state.
+      NotQualified rejection_info(qualified.reason);
+      Contract::visit_tensors(args, [&](const char *name, const Tensor &t, std::string_view) {
+        rejection_info.describe(name, t);
+      });
+      throw rejection_info;
+    }
   }
   try {
+    const auto invoke = [&](auto &&call) {
+      if (!options.elapsed_us) {
+        call();
+        return;
+      }
+      session.synchronize();
+      const auto start = std::chrono::steady_clock::now();
+      call();
+      session.synchronize();
+      *options.elapsed_us = std::chrono::duration<double, std::micro>(
+          std::chrono::steady_clock::now() - start).count();
+    };
     if (options.functional_default) {
       session.record_provider("policy_default");
-      call_default(ctx);
+      invoke([&] { call_default(ctx); });
     } else {
       auto plan = registry.prepare<Contract>(ctx, args, attrs, policy);
       session.record_provider(plan.provider_id());
-      if (options.elapsed_us) {
-        session.synchronize();
-        const auto start = std::chrono::steady_clock::now();
-        plan.call(ctx, args);
-        session.synchronize();
-        *options.elapsed_us = std::chrono::duration<double, std::micro>(
-            std::chrono::steady_clock::now() - start).count();
-      } else {
-        plan.call(ctx, args);
-      }
+      invoke([&] { plan.call(ctx, args); });
     }
   } catch (const std::invalid_argument &error) {
     throw std::runtime_error(std::string("domain_rejected: ") + error.what());

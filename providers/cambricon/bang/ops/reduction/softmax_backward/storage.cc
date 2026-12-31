@@ -34,10 +34,9 @@ void launch_bang_softmax_backward_storage(StorageSoftmaxBackward a, cnrtQueue_t 
 namespace {
 struct Native final : Numeric<contracts::SoftmaxBackward> {
   static Support supports(const Context &ctx, const Args &a, const Attrs &v) {
-    return eligible(ctx, a, v) ? Support::Yes() : Support::No("MLU SoftmaxBackward exceeds device kernel domain");
-  }
-  static bool eligible(const Context &ctx, const Args &a, const Attrs &v) {
-    return domain(ctx, a, false) && a.output.dtype() == DataType::kFloat64;
+    if (auto status = domain(ctx, a, false); !status) return status;
+    if (a.output.dtype() != DataType::kFloat64) return Support::No("domain.dtype: output requires FP64");
+    return Support::Yes();
   }
   void execute(const Context &ctx, const Args &a, const Attrs &v) override {
     if (!a.output.numel()) return;

@@ -1,3 +1,4 @@
+#include <infini/ops/detail/device_properties.h>
 #include <infini/ops/source_provider.h>
 #include <infini/ops/contracts/div_tensor.h>
 #include <cuda_runtime.h>
@@ -79,17 +80,17 @@ struct Impl final : sdk::Implementation<Op> {
     if (a.out.numel() > static_cast<std::size_t>(std::numeric_limits<std::ptrdiff_t>::max()) / sizeof(float))
       return Support::No("Hygon DivTensor exceeds addressable range");
     int current = -1;
-    cudaDeviceProp props{};
+    device_properties::LaunchLimits<cudaDeviceProp> props{};
     if (cudaGetDevice(&current) != cudaSuccess || current != ctx.device.index() ||
-        cudaGetDeviceProperties(&props, current) != cudaSuccess ||
+        !device_properties::read(props, current, cudaGetDeviceProperties, cudaSuccess) ||
         props.maxThreadsPerBlock < 256 || props.maxGridSize[0] <= 0)
       return Support::No("Hygon DivTensor requires valid active-device launch limits");
     return Support::Yes();
   }
 
   Impl(const Context &ctx, const Args &a, const Attrs &) {
-    cudaDeviceProp props{};
-    if (cudaGetDeviceProperties(&props, ctx.device.index()) != cudaSuccess || props.maxGridSize[0] <= 0)
+    device_properties::LaunchLimits<cudaDeviceProp> props{};
+    if (!device_properties::read(props, ctx.device.index(), cudaGetDeviceProperties, cudaSuccess) || props.maxGridSize[0] <= 0)
       throw std::invalid_argument("Hygon DivTensor device launch properties unavailable");
     max_blocks_ = static_cast<unsigned>(std::min(props.maxGridSize[0], 65535));
     if (!a.out.numel() || !a.out.IsContiguous() || !a.input.IsContiguous() ||

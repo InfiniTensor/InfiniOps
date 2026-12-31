@@ -20,9 +20,13 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::SoftmaxBackward> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (wide(a.output) && all_dense({&a.output, &a.grad_output, &a.grad_input}) &&
-                        (v.dim == -1 || v.dim == int64_t(a.output.ndim()) - 1))
-        ? Support::Yes() : Support::No("AscendC SoftmaxBackward requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (!wide(a.output)) return Support::No("domain.dtype: output must use FP64");
+    if (!all_dense({&a.output, &a.grad_output, &a.grad_input}))
+      return Support::No("domain.layout: requires dense tensor arguments");
+    if (v.dim != -1 && v.dim != int64_t(a.output.ndim()) - 1)
+      return Support::No("domain.attribute: only last-axis reduction is supported");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     check(aclrtlaunch_infini_storage_softmax_backward(1, static_cast<aclrtStream>(c.stream),

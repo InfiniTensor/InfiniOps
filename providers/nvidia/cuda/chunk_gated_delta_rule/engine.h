@@ -1,5 +1,6 @@
 #pragma once
 
+#include <infini/ops/detail/device_properties.h>
 #include "submission.h"
 
 #include <stdexcept>
@@ -18,8 +19,8 @@ inline bool bounded_grid(const Geometry &geometry, std::size_t key_heads) {
 }
 
 inline bool block_capable(int device, std::size_t dimension) {
-  cudaDeviceProp property{};
-  return cudaGetDeviceProperties(&property, device) == cudaSuccess &&
+  device_properties::LaunchLimits<cudaDeviceProp> property{};
+  return device_properties::read(property, device, cudaGetDeviceProperties, cudaSuccess) &&
          property.maxThreadsPerBlock >= static_cast<int>(dimension);
 }
 

@@ -33,8 +33,9 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::LayerNormTraining> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (a.input.dtype() == DataType::kFloat16)
-        ? Support::Yes() : Support::No("AscendC LayerNormTraining requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (a.input.dtype() != DataType::kFloat16) return Support::No("domain.dtype: input requires FP16");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     check(aclrtlaunch_infini_storage_layer_norm_training(1, static_cast<aclrtStream>(c.stream),

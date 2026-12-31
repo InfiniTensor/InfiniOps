@@ -15,9 +15,13 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::Copy> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (raw_storage(a.input) && dense(a.input) && dense(a.out) &&
-                        (a.input.numel() == a.out.numel() || a.input.numel() == 1))
-        ? Support::Yes() : Support::No("AscendC Copy requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (!raw_storage(a.input)) return Support::No("domain.dtype: input requires integer or FP64 storage");
+    if (!dense(a.input)) return Support::No("domain.layout: input must be dense");
+    if (!dense(a.out)) return Support::No("domain.layout: out must be dense");
+    if (a.input.numel() != a.out.numel() && a.input.numel() != 1)
+      return Support::No("domain.shape: input requires scalar or elementwise broadcasting");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     check(aclrtlaunch_infini_storage_copy(1, static_cast<aclrtStream>(c.stream),

@@ -1,3 +1,4 @@
+#include <infini/ops/detail/device_properties.h>
 #include <infini/ops/contracts/copy.h>
 #include "../../../common/copy/direct_copy.h"
 
@@ -134,8 +135,8 @@ void hygon_dtk_copy::publish(sdk::Registry &registry) {
       [](const Context &context, const Contract::Args &args, const Contract::Attrs &)
           -> std::unique_ptr<sdk::Kernel<Contract>> {
         if (auto direct = movement::GatherOrDirectCopy::prepare(context, args)) return direct;
-        cudaDeviceProp properties{};
-        if (cudaGetDeviceProperties(&properties, context.device.index()) != cudaSuccess)
+        device_properties::LaunchLimits<cudaDeviceProp> properties{};
+        if (!device_properties::read(properties, context.device.index(), cudaGetDeviceProperties, cudaSuccess))
           throw std::invalid_argument("Hygon Copy requires valid device launch limits");
         hygon::require_copy_launch_limits(args.out.numel(), properties.maxThreadsPerBlock,
                                           properties.maxGridSize[0]);

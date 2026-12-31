@@ -1,5 +1,7 @@
 # InfiniOps 算子开发规范
 
+批量接入第三方算子库时，参见[生成式 Provider 的映射、回退与验证](GENERATED-PROVIDERS.md)。
+
 公共声明归算子族，实现归平台包，共享测试归算子族。旧签名、数字 slot 和默认选路归
 `legacy/` 与发布配方。新实现由同一 Registry 选择成 Plan，由 provider 准备和执行。
 
@@ -28,6 +30,17 @@
 对默认实现无法处理的合法输入，可用 `INFINIOPS_IMPLEMENTATION(DOMAIN, Impl)` 扩展支持范围。各角色共用契约、资格判断和执行接口。默认共享测试会枚举
 注册的实现，各实现至少要实际算对一个正例。全部拒绝或仅收到预期负例都会报缺项。
 狭窄实现没有可命中的共同输入时，需要扩充一次公共数据。保留 `--provider ID` 定向诊断。
+DOMAIN 默认只扩展已有入口。经过公开接口、工作区、别名和显式流测试的独立域实现，可以在实现类中声明
+`static constexpr auto domain_role = sdk::DomainRole::Standalone;`。用 GROUP 注册时等价地调用
+`registry.add_domain(std::move(provider), sdk::DomainRole::Standalone)`。
+只有当前设备无可用主实现、无既定默认策略、未受产品显式策略限制，且只有一个符合条件的独立域时，
+冻结注册表才会推断受限默认实现。每次仍按输入资格检查。多个独立域需要明确选择默认实现。
+VARIANT 和 CANDIDATE 均不参与这项推断。点名调用严格匹配指定实现，执行失败后不得切换实现。
+
+拒绝当前绑定时，`supports` 可用 `Support::No("domain.layout: input must be contiguous")`
+报告第一个不满足的条件。通用类别包括 `device`、`stream`、`dtype`、`shape`、`layout`、
+`attribute`、`optional`。消息中说明参数名和要求，测试程序会另行记录实际绑定的类型、形状和步长。
+
 新代码包含 `<infini/ops/contracts/all.h>` 可使用 `infini::ops::current::add`。
 `current` 直接引用同名的 `functional` 函数。公共名称由声明指定，裁剪 SDK 不会让同一个名字改指其他语义。
 例如 `add` 同时支持 CPU FP32 和其他数据类型。实现是否可用以当前设备的支持查询为准。

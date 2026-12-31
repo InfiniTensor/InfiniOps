@@ -1,0 +1,157 @@
+[
+  {
+    "device": "cambricon", "version": "2.12.0", "contract": "movement/tril",
+    "exclude": ["uint8", "int64"],
+    "reason": "MLU triangular out lacks Byte storage and narrows signed INT64 to INT32"
+  },
+  {
+    "device": "cambricon", "version": "2.12.0", "contract": "movement/triu",
+    "exclude": ["uint8", "int64"],
+    "reason": "MLU triangular out lacks Byte storage and narrows signed INT64 to INT32"
+  },
+  {
+    "device": "cambricon", "version": "2.12.0", "contract": "activation/sigmoid",
+    "exclude": ["float64"],
+    "reason": "MLU out writes through reduced-width storage for borrowed FP64 buffers"
+  },
+  {
+    "device": "cambricon", "version": "2.12.0", "contract": "activation/silu",
+    "exclude": ["float64"],
+    "reason": "MLU out writes through reduced-width storage for borrowed FP64 buffers"
+  },
+  {
+    "device": "ascend", "version": "2.11.0", "contract": "activation/silu",
+    "exclude": ["float64"],
+    "reason": "aclnnSilu rejects FP64 on this torch_npu release"
+  },
+  {
+    "device": "cambricon", "version": "2.12.0", "contract": "arithmetic/digamma",
+    "exclude": "all",
+    "reason": "aten::digamma.out falls back to CPU on cambricon with Torch 2.12.0"
+  },
+  {
+    "device": "cambricon", "version": "2.12.0", "contract": "arithmetic/i0",
+    "exclude": "all",
+    "reason": "aten::i0.out falls back to CPU on cambricon with Torch 2.12.0"
+  },
+  {
+    "device": "cambricon", "version": "2.12.0", "contract": "arithmetic/lgamma",
+    "exclude": "all",
+    "reason": "aten::lgamma.out falls back to CPU on cambricon with Torch 2.12.0"
+  },
+  {
+    "device": "cambricon", "version": "2.12.0", "contract": "arithmetic/sinc",
+    "exclude": "all",
+    "reason": "aten::sinc.out falls back to CPU on cambricon with Torch 2.12.0"
+  },
+  {
+    "device": "ascend", "version": "2.11.0", "contract": "arithmetic/digamma",
+    "exclude": "all",
+    "reason": "aten::digamma.out falls back to CPU on ascend with Torch 2.11.0"
+  },
+  {
+    "device": "ascend", "version": "2.11.0", "contract": "arithmetic/i0",
+    "exclude": "all",
+    "reason": "aten::i0.out falls back to CPU on ascend with Torch 2.11.0"
+  },
+  {
+    "device": "ascend", "version": "2.11.0", "contract": "arithmetic/lgamma",
+    "exclude": "all",
+    "reason": "aten::lgamma.out falls back to CPU on ascend with Torch 2.11.0"
+  },
+  {
+    "device": "ascend", "version": "2.11.0", "contract": "arithmetic/asin",
+    "exclude": ["float32"],
+    "reason": "aten::asin.out exceeds the FP32 contract tolerance on ascend with Torch 2.11.0"
+  },
+  {
+    "device": "ascend", "version": "2.11.0", "contract": "arithmetic/acos",
+    "exclude": ["float32"],
+    "reason": "aten::acos.out exceeds the FP32 contract tolerance on ascend with Torch 2.11.0"
+  },
+  {
+    "device": "ascend", "version": "2.11.0", "contract": "activation/gelu_backward",
+    "exclude": "all",
+    "reason": "Missing PrivateUse1 registration"
+  },
+  {
+    "device": "ascend", "version": "2.11.0", "contract": "activation/threshold_backward",
+    "exclude": "all",
+    "reason": "Missing PrivateUse1 registration"
+  },
+  {
+    "device": "ascend", "version": "2.11.0", "contract": "arithmetic/div_scalar",
+    "exclude": "all",
+    "reason": "ATen composite lacks verified device-only dispatch"
+  },
+  {
+    "device": "ascend", "version": "2.11.0", "contract": "arithmetic/floor_divide_integer_scalar",
+    "exclude": "all",
+    "reason": "ATen composite lacks verified device-only dispatch"
+  },
+  {
+    "device": "ascend", "version": "2.11.0", "contract": "arithmetic/mul_scalar",
+    "exclude": "all",
+    "reason": "ATen composite lacks verified device-only dispatch"
+  },
+  {
+    "device": "ascend", "version": "2.11.0", "contract": "arithmetic/sub_int64_scalar",
+    "exclude": "all",
+    "reason": "ATen composite lacks verified device-only dispatch"
+  },
+  {
+    "device": "ascend", "version": "2.11.0", "contract": "movement/flip_axis",
+    "exclude": "all",
+    "reason": "ATen composite lacks verified device-only dispatch"
+  },
+  {
+    "device": "ascend", "version": "2.11.0", "contract": "movement/masked_fill_scalar",
+    "exclude": "all",
+    "reason": "ATen composite lacks verified device-only dispatch"
+  },
+  {
+    "device": "ascend", "version": "2.11.0", "contract": "reduction/softmax",
+    "exclude": "all",
+    "reason": "ATen composite lacks verified device-only dispatch"
+  },
+  {
+    "device": "cambricon", "version": "2.12.0", "contract": "arithmetic/div_scalar",
+    "exclude": "all",
+    "reason": "ATen composite lacks verified device-only dispatch"
+  },
+  {
+    "device": "cambricon", "version": "2.12.0", "contract": "arithmetic/floor_divide_integer_scalar",
+    "exclude": "all",
+    "reason": "ATen composite lacks verified device-only dispatch"
+  },
+  {
+    "device": "cambricon", "version": "2.12.0", "contract": "arithmetic/mul_scalar",
+    "exclude": "all",
+    "reason": "ATen composite lacks verified device-only dispatch"
+  },
+  {
+    "device": "cambricon", "version": "2.12.0", "contract": "arithmetic/sub_int64_scalar",
+    "exclude": "all",
+    "reason": "ATen composite lacks verified device-only dispatch"
+  },
+  {
+    "device": "cambricon", "version": "2.12.0", "contract": "conversion/cast",
+    "exclude": "all",
+    "reason": "ATen composite lacks verified device-only dispatch"
+  },
+  {
+    "device": "cambricon", "version": "2.12.0", "contract": "movement/copy",
+    "exclude": "all",
+    "reason": "ATen composite lacks verified device-only dispatch"
+  },
+  {
+    "device": "cambricon", "version": "2.12.0", "contract": "movement/flip_axis",
+    "exclude": "all",
+    "reason": "ATen composite lacks verified device-only dispatch"
+  },
+  {
+    "device": "cambricon", "version": "2.12.0", "contract": "movement/masked_fill_scalar",
+    "exclude": "all",
+    "reason": "ATen composite lacks verified device-only dispatch"
+  }
+]

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <infini/ops/detail/device_properties.h>
 #include <cmath>
 #include <cstring>
 
@@ -25,10 +26,10 @@ inline bool qualified(const Context &ctx,
       a.k_cache.size(2) != kv_heads || !a.q.IsContiguous() || !a.out.IsContiguous() ||
       !a.k_cache.IsContiguous() || !a.v_cache.IsContiguous() || !primary_stream(ctx))
     return false;
-  mcDeviceProp_t prop{};
+  device_properties::DeviceName<mcDeviceProp_t> prop{};
   int version = 0;
   return mcRuntimeGetVersion(&version) == mcSuccess && version == 3050 &&
-         mcGetDeviceProperties(&prop, static_cast<int>(ctx.device.index())) == mcSuccess &&
+         device_properties::read(prop, static_cast<int>(ctx.device.index()), mcGetDeviceProperties, mcSuccess) &&
          std::strcmp(prop.name, "MetaX C500") == 0;
 }
 } // namespace infini::ops::metax::kv_graph

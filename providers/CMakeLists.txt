@@ -1,4 +1,8 @@
 _infiniops_implementation_args(_leaves "${_generated}/contract-index.json" ${_provider_package_targets})
+get_property(_generated_sources GLOBAL PROPERTY INFINIOPS_GENERATED_PROVIDER_SOURCES)
+foreach(_source IN LISTS _generated_sources)
+  list(APPEND _leaves --generated "${_source}")
+endforeach()
 _infiniops_write_generator_response("${_generated}/providers.rsp"
   --output "${_generated}/provider_assembly.cc"
   --count-output "${_generated}/provider_count.txt" ${_leaves} ${_provider_sources})

@@ -21,8 +21,7 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::SiluAndMul> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (wide(a.out) && a.out.ndim() >= 1 && a.out.ndim() <= 2)
-        ? Support::Yes() : Support::No("AscendC SiluAndMul requires a supported Ascend910B2C binding");
+    return wide_rows(c, a.out);
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     check(aclrtlaunch_infini_storage_silu_and_mul(1, static_cast<aclrtStream>(c.stream),

@@ -26,8 +26,10 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::RotaryEmbeddingHostPositions> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (type(a.query) == 0 || type(a.query) == 1)
-        ? Support::Yes() : Support::No("AscendC RotaryEmbeddingHostPositions requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (type(a.query) != 0 && type(a.query) != 1)
+      return Support::No("domain.dtype: query requires FP16 or FP32");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     for (auto p : v.positions)

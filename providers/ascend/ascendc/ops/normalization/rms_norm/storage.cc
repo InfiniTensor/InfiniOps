@@ -27,8 +27,12 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::RmsNorm> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (wide(a.out) && wide(a.weight) && all_dense({&a.input, &a.weight, &a.out}))
-        ? Support::Yes() : Support::No("AscendC RmsNorm requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (!wide(a.out)) return Support::No("domain.dtype: out must use FP64");
+    if (!wide(a.weight)) return Support::No("domain.dtype: weight must use FP64");
+    if (!all_dense({&a.input, &a.weight, &a.out}))
+      return Support::No("domain.layout: requires dense tensor arguments");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     check(aclrtlaunch_infini_storage_rms_norm(1, static_cast<aclrtStream>(c.stream),

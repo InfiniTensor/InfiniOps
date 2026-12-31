@@ -1,3 +1,5 @@
+unset(_operator_mlu_headers CACHE)
+unset(_operator_mlu CACHE)
 find_path(_operator_mlu_headers framework/core/MLUStream.h
   HINTS "${INFINIOPS_ATEN_TORCH}/../torch_mlu/csrc/include" NO_DEFAULT_PATH REQUIRED)
 find_path(_operator_cnrt_headers cnrt.h HINTS "$ENV{NEUWARE_HOME}/include" /usr/local/neuware/include REQUIRED)
@@ -5,6 +7,10 @@ find_library(_operator_mlu torch_mlu HINTS "${INFINIOPS_ATEN_TORCH}/../torch_mlu
   NO_DEFAULT_PATH REQUIRED)
 list(APPEND _operator_libs "${_operator_mlu}")
 set(INFINIOPS_ATEN_MLU_ARCH "" CACHE STRING "Optional BANG C target architecture, e.g. mtp_592")
+# The generated assembly still needs torch_mlu streams, but no BANG objects.
+if(INFINIOPS_ATEN_MODE STREQUAL "generated")
+  return()
+endif()
 option(INFINIOPS_MLU_QK_RMS_ROPE_128 "Enable experimental 128-wide QK RMS RoPE forward" OFF)
 option(INFINIOPS_MLU_QK_RMS_ROPE_BACKWARD "Enable experimental QK RMS RoPE backward staging" OFF)
 option(INFINIOPS_EXPERIMENTAL_MLU_RESIDUAL_RMS "Enable experimental residual RMS tiles" OFF)

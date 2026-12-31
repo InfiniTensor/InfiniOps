@@ -44,6 +44,15 @@ void install(Registry &registry, Provider<C> provider,
     registry.add_variant(std::move(provider));
 }
 
+// Standalone domain admission must be declared by the implementation.
+// Existing extensions never acquire a default simply by being linked.
+template<class Impl, class = void> struct Domain {
+  static constexpr DomainRole role = DomainRole::Extension;
+};
+template<class Impl> struct Domain<Impl, std::void_t<decltype(Impl::domain_role)>> {
+  static constexpr DomainRole role = Impl::domain_role;
+};
+
 // A stable tuning ID is optional. The build supplies a deterministic default.
 template<class Impl>
 auto identity(std::string_view, int) -> decltype(Impl::provider_id()) {
@@ -80,7 +89,7 @@ std::string_view identity(std::string_view generated, long) { return generated; 
     source::check_contract<typename impl::Contract>(key, hash);              \
     auto provider = source::make_provider<impl>(INFINIOPS_LEAF_ID);          \
     provider.device = device;                                               \
-    registry.add_domain(std::move(provider));                               \
+    registry.add_domain(std::move(provider), source::Domain<impl>::role);    \
   }                                                                         \
   }
 #define INFINIOPS_AUTO_DOMAIN(anchor, impl) INFINIOPS_DOMAIN_ENTRY(anchor, impl)

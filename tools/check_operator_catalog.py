@@ -18,6 +18,7 @@ import dtype_variants
 import generate_contracts as contracts
 import generate_suites as suites
 import generate_tuning_codec
+import generate_providers
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -583,6 +584,20 @@ def _inventory(catalog):
 
 
 def registrations(catalog, routes=None):
+    # Declared mappings are source inventory, not proof of device qualification.
+    for adapter in sorted((ROOT / "providers").rglob("provider_adapter.py")):
+        package = adapter.parent
+        entry = package / "provider-package.cmake"
+        if not entry.is_file() or "infiniops_generate_providers(" not in entry.read_text():
+            raise ValueError(f"unwired provider adapter: {adapter}")
+        _, keys = generate_providers.load_adapter(adapter)
+        if keys - catalog.keys():
+            raise ValueError(f"unknown generated contracts: {sorted(keys - catalog.keys())}")
+        source = adapter.relative_to(ROOT).as_posix()
+        if routes is not None:
+            routes.extend((source, "catalog", package.relative_to(ROOT / "providers").as_posix(),
+                           "generated", key) for key in sorted(keys))
+        yield source, "catalog", "generated", sorted(keys)
     for source, anchor, basis, package, entries in _inventory(catalog):
         if routes is not None:
             routes.extend((source, anchor, package, device, key) for device, key in entries)
@@ -638,7 +653,7 @@ def check_authored_coverage(name, spec, suite):
     mandatory = suite["cases"] + suite.get("shared_cases", [])
     if not any(case.get("expect_reject") == "contract" for case in mandatory):
         raise ValueError(f"missing mandatory contract rejection: {name}")
-    defaults = {attr["name"]: attr["default"] for attr in spec["attributes"]}
+    defaults = {attr["name"]: attr["default"] for attr in spec["attributes"] if "default" in attr}
     positives = set()
     for case in mandatory + suite.get("session_cases", []):
         if "expect_reject" in case:

@@ -20,6 +20,42 @@ SPEC.loader.exec_module(ASSEMBLER)
 
 
 class ProviderPackageTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix" and shutil.which("c++"), "needs host C++")
+    def test_opt_in_host_compiler_is_package_scoped(self):
+        version = subprocess.check_output(["cmake", "--version"], text=True).split()[2]
+        if tuple(map(int, version.split(".")[:2])) < (3, 19):
+            self.skipTest("CMake DEFER requires 3.19")
+        with tempfile.TemporaryDirectory() as directory:
+            src = Path(directory)
+            (src / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 3.19)\n"
+                "project(InfiniOps LANGUAGES CXX)\n"
+                "add_library(infiniops_package_host OBJECT host.cc)\n"
+                "add_library(infiniops_package_other OBJECT other.cc)\n"
+                "add_library(infiniops_package_gpu OBJECT other.cc)\n"
+                "set_property(TARGET infiniops_package_gpu PROPERTY INFINIOPS_USES_CMAKE_CUDA TRUE)\n"
+            )
+            (src / "host.cc").write_text("#ifndef CHOSEN_HOST\n#error wrong compiler\n#endif\n")
+            (src / "other.cc").write_text("#ifdef CHOSEN_HOST\n#error launcher leaked\n#endif\n")
+            driver = src / "host driver"
+            driver.write_text('#!/bin/sh\nexec c++ -DCHOSEN_HOST "$@"\n')
+            driver.chmod(0o755)
+            args = ["cmake", "-G", "Unix Makefiles", "-S", str(src),
+                    f"-DPython3_EXECUTABLE={sys.executable}",
+                    f"-DCMAKE_PROJECT_InfiniOps_INCLUDE={ROOT}/tools/host_compiler/select.cmake",
+                    f"-DINFINIOPS_HOST_CXX={driver}"]
+            for pkg, reason in (("absent", "Unknown host"), ("gpu", "device toolchain"),
+                                ("host", None)):
+                build = str(src / ("build-" + pkg))
+                result = subprocess.run(args + ["-B", build, "-DINFINIOPS_HOST_PACKAGES=" + pkg],
+                                        text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                if reason:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(reason, result.stdout)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stdout)
+                    subprocess.run(["cmake", "--build", build], check=True)
+
     def test_cuda_registration_and_cpp_helpers_are_assembled_once(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

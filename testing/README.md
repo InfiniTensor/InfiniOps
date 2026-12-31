@@ -81,6 +81,38 @@ from `functional_default`. Functional default reports `provider: policy_default`
 functional entry owns that one preparation. No second Plan is prepared for
 reporting. Explicit provider reports carry the actual prepared provider ID.
 
+Use `--list-providers` to inspect the access policy for the assembled product.
+A primary default is `public`, a domain default is `restricted`, IDs without a
+default are `explicit_only`, and absence of registrations is `unsupported`.
+The default can still reject a particular input. A mandatory public fixture
+needs a separate successful default check, even when a named provider passes.
+For a release run, add `--require-public` to also fail selected mandatory
+fixtures that lack a default. The manifest marks these checks with
+`public_required`. The summary counts public successes and expected contract
+rejections in `public_invocations`.
+
+`--dtype-coverage` probes named providers only. `--public-dtype-probes`
+enables those probes and separately checks the public path when installed.
+Automatic probes can be outside the supported domain. An explicit `--case`
+keeps the selected fixture mandatory. Public checks require the global
+registry and cannot be combined with a pinned `--provider`.
+
+Run coverage and comparative benchmarks separately. Keep the full
+`--require-public --public-dtype-probes` sweep for release qualification.
+When comparing against a runner with named-only dtype probes, use
+`--dtype-coverage` on both sides for the timing pass. Extra public calls can
+change the timings of later kernels even with the same SDK and client.
+Keep the SDK, client and case fingerprints with each measurement, alternate
+version order on the same idle device, and compare only matching successful
+entries. Recheck repeatable outliers with `--case` and, for a named entry,
+`--provider` in a separate process. Preserve both sets of measurements.
+
+A `not_qualified` observation contains the entry, phase, reason code,
+fixture kind and the rejected tensor metadata. Source providers can emit
+`domain.<category>: <detail>` for precise classification. Otherwise the
+runner preserves the original reason and reports `provider_domain` or
+`default_domain`. No tensor data or raw address is recorded.
+
 `build_expected_sdk` is the post-build linked artifact fingerprint, not a claim
 about the mapped runtime library. These source runners emit DEVELOPMENT_PASS
 and `qualification: development`, `runtime_identity: unverified`. Release

@@ -10,6 +10,14 @@
       "attributes": {"value": -0.5}
     },
     {
+      "name": "unit_scale_division",
+      "input": {"shape": [2, 2], "dtype": "float32", "values": [1, 2, -3, 0]},
+      "left": {"shape": [2, 2], "dtype": "float32", "values": [2, -2, 6, -3]},
+      "right": {"shape": [2, 2], "dtype": "float32", "values": [1, -4, -2, 0.5]},
+      "out": {"shape": [2, 2], "dtype": "float32", "values": [-5, -5, -5, -5], "expected": [3, 2.5, -6, -6]},
+      "attributes": {"value": 1.0}
+    },
+    {
       "name": "negative_scale_and_signed_divisors",
       "input": {"shape": [2, 2], "dtype": "float32", "values": [1, 2, -3, 0]},
       "left": {"shape": [2, 2], "dtype": "float32", "values": [2, -2, 6, 0]},

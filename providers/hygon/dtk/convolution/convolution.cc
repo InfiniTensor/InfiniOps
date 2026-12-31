@@ -1,3 +1,4 @@
+#include <infini/ops/detail/device_properties.h>
 #include "kernel.h"
 
 #include "native/cuda/hygon/caster.cuh"
@@ -191,10 +192,10 @@ private:
 
 Support qualify(const Context &context, const Contract::Args &args) {
   int current = -1;
-  cudaDeviceProp properties{};
+  device_properties::LaunchLimits<cudaDeviceProp> properties{};
   if (context.device.type() != device || Backend::GetDevice(&current) != Backend::kSuccess ||
       current != context.device.index() ||
-      cudaGetDeviceProperties(&properties, current) != cudaSuccess ||
+      !device_properties::read(properties, current, cudaGetDeviceProperties, cudaSuccess) ||
       properties.maxThreadsPerBlock < 128 || properties.maxGridSize[0] <= 0)
     return Support::No("Hygon convolution requires its owning device");
   int owner = -1;

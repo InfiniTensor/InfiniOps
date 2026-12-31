@@ -100,7 +100,7 @@ def _changes_scalar(spec, case, target):
     # Providers may cast a scalar to the storage type before computing.
     for group in ("attributes", "invocation"):
         for field in spec.get(group, ()):
-            value = case.get(group, {}).get(field["name"], field["default"])
+            value = case.get(group, {}).get(field["name"], field.get("default"))
             if value is None or not (isinstance(value, float) or
                                      field.get("type") in ("double", "float", "std::optional<double>",
                                                            "std::optional<float>")):

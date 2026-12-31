@@ -16,8 +16,10 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::FillFromTensor> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (dense(a.out) && dense(a.value))
-        ? Support::Yes() : Support::No("AscendC FillFromTensor requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (!dense(a.out)) return Support::No("domain.layout: out must be dense");
+    if (!dense(a.value)) return Support::No("domain.layout: value must be dense");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     check(aclrtlaunch_infini_storage_fill_from_tensor(1, static_cast<aclrtStream>(c.stream),

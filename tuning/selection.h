@@ -17,7 +17,7 @@ inline char tag(sdk::Use use, bool capture) {
 }
 
 inline bool valid_id(const std::string &name) {
-  constexpr auto alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:-";
+  constexpr auto alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:@-";
   return !name.empty() && name.size() <= 256 && name.find_first_not_of(alphabet) == std::string::npos;
 }
 

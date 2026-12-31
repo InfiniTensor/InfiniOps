@@ -307,6 +307,13 @@
     "device": "cpu"
   },
   "session_cases": [
+    {
+      "name": "dense_signed_weight_fp16",
+      "input": {"dtype": "float16", "shape": [1, 8], "values": [2, 2, 2, 2, -2, -2, -2, -2]},
+      "weight": {"dtype": "float16", "shape": [8], "values": [0.5, 1, -1, -2, 1, 2, -3, 4]},
+      "out": {"dtype": "float16", "shape": [1, 8], "values": [-7, -7, -7, -7, -7, -7, -7, -7], "expected": [0.5, 1, -1, -2, -1, -2, 3, -4], "atol": 0.002},
+      "attributes": {"eps": 0}
+    },
     {"name": "storage_float64", "input": {"values": [2.0, -3.0, 0.25], "shape": [3, 1], "strides": [1, 1], "dtype": "float64"}, "weight": {"values": [-1.5], "shape": [1], "dtype": "float64"}, "out": {"values": [-37.0, -37.0, -37.0, -37.0, -37.0], "shape": [3, 1], "strides": [1, 1], "expected": [-1.5, 1.5, -1.5, -37.0, -37.0], "dtype": "float64"}, "attributes": {"eps": 0.0}}
   ],
   "shared_cases": [

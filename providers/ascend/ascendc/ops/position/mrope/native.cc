@@ -37,10 +37,16 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::Mrope> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (type(a.q) >= 0 && a.q.IsContiguous() && a.k.IsContiguous() &&
-                        a.cos.IsContiguous() && a.sin.IsContiguous() && a.p.IsContiguous() &&
-                        a.qo.IsContiguous() && a.ko.IsContiguous())
-        ? Support::Yes() : Support::No("AscendC Mrope requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (type(a.q) < 0) return Support::No("domain.dtype: q has no native storage code");
+    if (!a.q.IsContiguous()) return Support::No("domain.layout: q must be contiguous");
+    if (!a.k.IsContiguous()) return Support::No("domain.layout: k must be contiguous");
+    if (!a.cos.IsContiguous()) return Support::No("domain.layout: cos must be contiguous");
+    if (!a.sin.IsContiguous()) return Support::No("domain.layout: sin must be contiguous");
+    if (!a.p.IsContiguous()) return Support::No("domain.layout: p must be contiguous");
+    if (!a.qo.IsContiguous()) return Support::No("domain.layout: qo must be contiguous");
+    if (!a.ko.IsContiguous()) return Support::No("domain.layout: ko must be contiguous");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     check(aclrtlaunch_infini_mrope(1, static_cast<aclrtStream>(c.stream),

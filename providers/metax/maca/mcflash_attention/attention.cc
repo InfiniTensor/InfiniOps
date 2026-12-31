@@ -100,34 +100,42 @@ bool training_qkv(const infini::ops::Tensor &q, const infini::ops::Tensor &k,
 }
 
 template<class Args, class Attrs>
-bool trainable(const Args &a, const Attrs &at, const infini::ops::Tensor &lse) {
+Support trainable(const Args &a, const Attrs &at, const infini::ops::Tensor &lse) {
   const auto length = a.q.size(0), heads = a.q.size(1), width = a.q.size(2);
   const float scale = static_cast<float>(at.softmax_scale.value_or(1.0 / std::sqrt(double(width))));
   const auto keys = a.k.size(0);
   // Rectangular causal masks need verified bottom-right alignment in both vendor calls.
-  bool supported = length <= 1536 && keys <= 1536 && (!at.causal || keys == length) &&
-                   heads <= 32 && (width == 64 || width == 128);
 #if defined(INFINIOPS_METAX_MCFLASH_D72_SAVED_FORWARD)
-  // Explicit forward also accepts shorter sequences. Only expose the
-  // native VJP for the verified paired length, even with a supplied LSE.
   if (width == d72::width) {
-    const bool forward = std::is_same_v<Args, Contract::Args>;
-    supported = (forward ? length <= 4096 : paired_d72(length)) &&
-                keys == length && !at.causal &&
-                heads == d72::heads && a.k.size(1) == heads &&
-                a.q.IsContiguous() && a.k.IsContiguous() && a.v.IsContiguous();
-  }
+    // Only the explicitly selected forward accepts unpaired lengths.
+    constexpr bool forward = std::is_same_v<Args, Contract::Args>;
+    if (length < 2 || (forward ? length > 4096 : !paired_d72(length)) ||
+        keys != length || at.causal || heads != d72::heads || a.k.size(1) != heads)
+      return Support::No("domain.shape: unsupported D72 training length, mask or head count");
+    if (!a.q.IsContiguous() || !a.k.IsContiguous() || !a.v.IsContiguous())
+      return Support::No("domain.layout: D72 training requires contiguous Q, K and V");
+  } else
 #endif
-  return supported && length >= 2 && keys >= 2 &&
-         a.cu_seqlens_q.size(0) == 2 && a.cu_seqlens_k.size(0) == 2 &&
-         static_cast<std::size_t>(at.max_seqlen_q) == length &&
-         static_cast<std::size_t>(at.max_seqlen_k) == keys &&
-         a.q.dtype() == DataType::kBFloat16 &&
-         at.window_size.size() == 2 && at.window_size[0] == -1 && at.window_size[1] == -1 &&
-         scale > 0 && std::isfinite(scale) && training_qkv(a.q,a.k,a.v) &&
-         dense_aligned(a.out,16) &&
-         dense_aligned(a.cu_seqlens_q,4) && dense_aligned(a.cu_seqlens_k,4) &&
-         dense_aligned(lse,alignof(float));
+  {
+    if (length < 2 || length > 1536 || keys < 2 || keys > 1536 || (at.causal && keys != length))
+      return Support::No("domain.shape: packed attention requires 2..1536 tokens and square causal masks");
+    if (heads > 32 || (width != 64 && width != 128))
+      return Support::No("domain.shape: packed attention requires at most 32 heads of width 64 or 128");
+  }
+  if (a.cu_seqlens_q.size(0) != 2 || a.cu_seqlens_k.size(0) != 2 ||
+      static_cast<std::size_t>(at.max_seqlen_q) != length ||
+      static_cast<std::size_t>(at.max_seqlen_k) != keys)
+    return Support::No("domain.shape: packed attention requires one sequence with exact length bounds");
+  if (a.q.dtype() != DataType::kBFloat16)
+    return Support::No("domain.dtype: packed attention requires BF16");
+  if (at.window_size.size() != 2 || at.window_size[0] != -1 || at.window_size[1] != -1 ||
+      !(scale > 0) || !std::isfinite(scale))
+    return Support::No("domain.attribute: requires unrestricted window and finite positive scale");
+  if (!training_qkv(a.q, a.k, a.v) || !dense_aligned(a.out, 16) ||
+      !dense_aligned(a.cu_seqlens_q, 4) || !dense_aligned(a.cu_seqlens_k, 4) ||
+      !dense_aligned(lse, alignof(float)))
+    return Support::No("domain.layout: packed attention requires aligned dense views");
+  return Support::Yes();
 }
 
 // Only the vendor dQ accumulator uses a 128-wide tile for D72. All
@@ -172,22 +180,22 @@ Support supports(const Context &ctx, const Contract::Args &args, const Contract:
   if (saved_d72 && !standalone_d72 && !paired_d72(args.q.size(0)))
     return Support::No("MetaX saved D72 forward requires its standalone provider");
   constexpr auto max = std::numeric_limits<int>::max();
-  if (args.softmax_lse) {
-    if (args.alibi_slopes || args.block_table || !trainable(args,attrs,*args.softmax_lse))
-      return Support::No("MetaX native packed attention saved LSE unsupported");
-    return Support::Yes();
-  }
-  if (args.block_table || args.alibi_slopes ||
-      attrs.max_seqlen_q <= 0 || attrs.max_seqlen_q > max ||
-      attrs.max_seqlen_k <= 0 || attrs.max_seqlen_k > max ||
-      attrs.window_size.size() != 2 || attrs.window_size[0] != -1 ||
-      attrs.window_size[1] != -1 ||
+  if (args.block_table || args.alibi_slopes)
+    return Support::No("domain.optional: packed attention does not accept page tables or ALiBi");
+  if (args.softmax_lse)
+    return trainable(args, attrs, *args.softmax_lse);
+  if (attrs.max_seqlen_q <= 0 || attrs.max_seqlen_q > max ||
+      attrs.max_seqlen_k <= 0 || attrs.max_seqlen_k > max)
+    return Support::No("domain.shape: expected positive int32 sequence bounds");
+  if (attrs.window_size.size() != 2 || attrs.window_size[0] != -1 || attrs.window_size[1] != -1 ||
       (attrs.softmax_scale && !std::isfinite(static_cast<float>(*attrs.softmax_scale))))
-    return Support::No("MetaX native varlen attention unsupported attributes");
-  if ((args.q.dtype() != DataType::kFloat16 && args.q.dtype() != DataType::kBFloat16) ||
-      args.q.size(-1) > 256 || args.q.size(-1) % 8 ||
-      !args.cu_seqlens_q.IsContiguous() || !args.cu_seqlens_k.IsContiguous())
-    return Support::No("MetaX native varlen attention unsupported dtype or layout");
+    return Support::No("domain.attribute: requires unrestricted window and finite scale");
+  if (args.q.dtype() != DataType::kFloat16 && args.q.dtype() != DataType::kBFloat16)
+    return Support::No("domain.dtype: requires FP16 or BF16");
+  if (args.q.size(-1) > 256 || args.q.size(-1) % 8)
+    return Support::No("domain.shape: head width must be a multiple of 8 up to 256");
+  if (!args.cu_seqlens_q.IsContiguous() || !args.cu_seqlens_k.IsContiguous())
+    return Support::No("domain.layout: cumulative lengths must be contiguous");
   for (const auto *tensor : {&args.q, &args.k, &args.v, &args.out,
                              &args.cu_seqlens_q, &args.cu_seqlens_k}) {
     for (int i = 0; i < tensor->ndim(); ++i)
@@ -510,11 +518,13 @@ struct metax_maca_mcflash_attention final {
 void metax_maca_mcflash_attention::publish(sdk::Registry &registry) {
   const auto grad_id = std::string("metax.mcflash.varlen_backward:") + Backward::hash;
   const auto qualify = [](const Context &ctx, const Backward::Args &a, const Backward::Attrs &at) {
-    if (a.q.ndim() != 3 || a.k.ndim() != 3 || a.v.ndim() != 3 ||
-        !metax::owns_stream(ctx) || !trainable(a,at,a.softmax_lse) ||
-        !dense_aligned(a.grad_out,16) || !dense_aligned(a.dq,16) ||
-        !dense_aligned(a.dk,16) || !dense_aligned(a.dv,16))
-      return Support::No("MetaX native packed attention backward unsupported");
+    if (a.q.ndim() != 3 || a.k.ndim() != 3 || a.v.ndim() != 3)
+      return Support::No("domain.shape: packed attention requires rank-three Q, K and V");
+    if (!metax::owns_stream(ctx)) return Support::No("domain.stream: expected owning MetaX stream");
+    if (auto status = trainable(a, at, a.softmax_lse); !status) return status;
+    if (!dense_aligned(a.grad_out, 16) || !dense_aligned(a.dq, 16) ||
+        !dense_aligned(a.dk, 16) || !dense_aligned(a.dv, 16))
+      return Support::No("domain.layout: gradients must be dense and aligned to 16 bytes");
     return Support::Yes();
   };
   registry.add<Backward>({grad_id, Backward::hash, qualify,

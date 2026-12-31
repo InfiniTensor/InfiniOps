@@ -11,6 +11,11 @@ struct SigmoidKernelPolicy {
   static constexpr auto metadata_error = "CudaSigmoid metadata copy failed";
   static constexpr auto dispatch_name = "CudaSigmoid::operator()";
 
+  template <Device::Type device, class Storage>
+  __device__ Storage apply(Storage value) const {
+    return SigmoidInfinilmValue<device>(value);
+  }
+
   template <Device::Type device>
   static int block_size() {
     return std::min(RuntimeUtils<device>::GetOptimalBlockSize(), 1024);
@@ -23,6 +28,6 @@ struct SigmoidKernelPolicy {
 };
 
 template <class Backend>
-using SigmoidSubmission = UnarySubmission<Backend, SigmoidKernelPolicy>;
+using SigmoidSubmission = UnarySubmission<Backend, SigmoidKernelPolicy, AllFloatTypes, true>;
 
 } // namespace infini::ops::cuda_style

@@ -25,12 +25,23 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::FlashAttnWithKvcache> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (a.q.dtype() == DataType::kFloat32 && a.q.size(-1) <= 256 &&
-                        !a.alibi_slopes && !a.softmax_lse && a.block_table && a.cache_seqlens &&
-                        !a.k && !a.v && !a.rotary_cos && !a.rotary_sin && !a.cache_batch_idx &&
-                        !a.cache_leftpad && v.softcap == 0 &&
-                        all_dense({&a.q, &a.k_cache, &a.v_cache, &a.out, &*a.block_table, &*a.cache_seqlens}))
-        ? Support::Yes() : Support::No("AscendC FlashAttnWithKvcache requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (a.q.dtype() != DataType::kFloat32) return Support::No("domain.dtype: q requires FP32");
+    if (a.q.size(-1) > 256) return Support::No("domain.shape: head width exceeds 256");
+    if (a.alibi_slopes) return Support::No("domain.optional: alibi_slopes must be absent");
+    if (a.softmax_lse) return Support::No("domain.optional: softmax_lse must be absent");
+    if (!a.block_table) return Support::No("domain.optional: block_table is required");
+    if (!a.cache_seqlens) return Support::No("domain.optional: cache_seqlens is required");
+    if (a.k) return Support::No("domain.optional: k must be absent");
+    if (a.v) return Support::No("domain.optional: v must be absent");
+    if (a.rotary_cos) return Support::No("domain.optional: rotary_cos must be absent");
+    if (a.rotary_sin) return Support::No("domain.optional: rotary_sin must be absent");
+    if (a.cache_batch_idx) return Support::No("domain.optional: cache_batch_idx must be absent");
+    if (a.cache_leftpad) return Support::No("domain.optional: cache_leftpad must be absent");
+    if (v.softcap != 0) return Support::No("domain.attribute: softcap must be zero");
+    if (!all_dense({&a.q, &a.k_cache, &a.v_cache, &a.out, &*a.block_table, &*a.cache_seqlens}))
+      return Support::No("domain.layout: requires dense tensor arguments");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     check(aclrtlaunch_infini_storage_attention_with_kv_cache(1, static_cast<aclrtStream>(c.stream),

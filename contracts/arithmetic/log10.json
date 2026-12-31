@@ -1,0 +1,10 @@
+{
+  "id": "infini.log10",
+  "version": 1,
+  "overload": "Tensor.out",
+  "signature": ["input", {"write": "out"}],
+  "rule": "unary_pointwise_v1",
+  "dtypes": ["float16", "bfloat16", "float32"],
+  "semantics": "For each element x, compute the base-10 logarithm of x. Only logical output elements are written.",
+  "limits": "Input and output have identical shape and dtype and disjoint storage. Strides are nonnegative, output elements do not overlap, and empty tensors perform no writes. Exceptional floating-point values follow the device math implementation."
+}

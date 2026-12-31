@@ -1,0 +1,116 @@
+{
+  "adam_update": {
+    "schema": "aten::_fused_adam_(Tensor(a!)[] self, Tensor(b!)[] grads, Tensor(c!)[] exp_avgs, Tensor(d!)[] exp_avg_sqs, Tensor(e!)[] max_exp_avg_sqs, Tensor[] state_steps, *, float lr, float beta1, float beta2, float weight_decay, float eps, bool amsgrad, bool maximize, Tensor? grad_scale=None, Tensor? found_inf=None) -> ()",
+    "inputs": [
+      "grad"
+    ],
+    "states": [
+      "param",
+      "m",
+      "v"
+    ],
+    "arguments": {
+      "self": "param",
+      "grads": "grad",
+      "exp_avgs": "m",
+      "exp_avg_sqs": "v",
+      "max_exp_avg_sqs": [],
+      "state_steps": "step",
+      "lr": "learning_rate",
+      "beta1": "beta1",
+      "beta2": "beta2",
+      "weight_decay": 0.0,
+      "eps": "eps",
+      "amsgrad": false,
+      "maximize": false,
+      "grad_scale": null,
+      "found_inf": null
+    },
+    "scalars": {
+      "learning_rate": [
+        0.01,
+        0,
+        null
+      ],
+      "beta1": [
+        0.9,
+        0,
+        1
+      ],
+      "beta2": [
+        0.999,
+        0,
+        1
+      ],
+      "eps": [
+        1e-08,
+        0,
+        null
+      ],
+      "step": [
+        1,
+        1,
+        16777217
+      ]
+    },
+    "positive": [
+      "eps"
+    ],
+    "same_dtype": [
+      [
+        "param",
+        "grad"
+      ],
+      [
+        "m",
+        "v"
+      ]
+    ],
+    "reference": "param",
+    "promotable": [
+      "m",
+      "v"
+    ],
+    "positive_fixture": [
+      "v"
+    ],
+    "tests": [
+      [
+        [
+          17
+        ],
+        null,
+        {}
+      ],
+      [
+        [
+          2,
+          3
+        ],
+        null,
+        {
+          "learning_rate": 0.005,
+          "beta1": 0.8,
+          "beta2": 0.99,
+          "eps": 1e-06,
+          "step": 3
+        }
+      ],
+      [
+        [
+          2,
+          3,
+          4
+        ],
+        [
+          30,
+          7,
+          1
+        ],
+        {
+          "step": 2
+        }
+      ]
+    ]
+  }
+}

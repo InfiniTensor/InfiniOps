@@ -32,12 +32,16 @@ void launch_bang_batch_norm_inference_storage(StorageBatchNormInference a, cnrtQ
 namespace {
 struct Native final : Numeric<contracts::BatchNormInference> {
   static Support supports(const Context &ctx, const Args &a, const Attrs &v) {
-    return eligible(ctx, a, v) ? Support::Yes() : Support::No("MLU BatchNormInference exceeds device kernel domain");
-  }
-  static bool eligible(const Context &ctx, const Args &a, const Attrs &v) {
-    return domain(ctx, a, false) && a.input.dtype() == DataType::kFloat64 && a.mean.dtype() == a.input.dtype() &&
-           a.variance.dtype() == a.input.dtype() && (!a.scale || a.scale->dtype() == a.input.dtype()) &&
-           (!a.bias || a.bias->dtype() == a.input.dtype());
+    if (auto status = fp64_input(ctx, a); !status) return status;
+    if (a.mean.dtype() != a.input.dtype())
+      return Support::No("domain.dtype: mean must match input precision");
+    if (a.variance.dtype() != a.input.dtype())
+      return Support::No("domain.dtype: variance must match input precision");
+    if (a.scale && a.scale->dtype() != a.input.dtype())
+      return Support::No("domain.dtype: scale must match input precision");
+    if (a.bias && a.bias->dtype() != a.input.dtype())
+      return Support::No("domain.dtype: bias must match input precision");
+    return Support::Yes();
   }
   void execute(const Context &ctx, const Args &a, const Attrs &v) override {
     if (!a.out.numel()) return;

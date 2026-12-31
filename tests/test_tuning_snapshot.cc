@@ -1,4 +1,5 @@
 #include <infini/ops/experimental/session.h>
+#include "../tuning/selection.h"
 
 #include <iostream>
 
@@ -337,6 +338,110 @@ void test_selector_boundary() {
   require(alt.runs == 1, "explicit choice inherited baseline constraint");
 }
 
+void test_immediate_preferences() {
+  const auto cpu = Device::Type::kCpu;
+  const Context ctx(Device(cpu, 0));
+  sdk::Registry registry;
+  Calls original, fast;
+  add<First>(registry, "base", original, cpu);
+  add<First>(registry, "measured", fast, cpu);
+  registry.set_default<First>("base");
+  int decisions = 0;
+  registry.install_immediate_preference<First>(cpu, {"measured"}, [&](int x, int v) {
+    ++decisions;
+    return x == 4 && v == 1;
+  });
+  registry.freeze();
+  rejects<std::invalid_argument>([&] { registry.invoke<First>(ctx, 0, 1); }, "invalid extent");
+  registry.invoke<First>(ctx, 4, 1, {"base"});
+  require(decisions == 0 && original.runs == 1, "preference ran for invalid or pinned input");
+  auto retained = registry.prepare<First>(ctx, 4, 1);
+  require(retained.provider_id() == "base", "retained plan was redirected");
+  require(!registry.try_automatic<First>(ctx, 4, 1, sdk::Use::Cached, true),
+          "preference changed a capture");
+  registry.invoke<First>(ctx, 4, 1);
+  require(fast.runs == 1 && original.prepares == 2, "immediate preference prepared the baseline");
+  registry.invoke<First>(ctx, 4, 2);
+  fast.unsupported = 4;
+  registry.invoke<First>(ctx, 4, 1);
+  require(original.runs == 3 && fast.runs == 1, "miss did not use the baseline");
+  fast.unsupported = 0;
+  original.unsupported = 4;
+  rejects<std::invalid_argument>([&] { registry.invoke<First>(ctx, 4, 1); }, "provider declined");
+  original.unsupported = 0;
+  fast.prepare_fails = true;
+  rejects<std::runtime_error>([&] { registry.invoke<First>(ctx, 4, 1); }, "prepare failed");
+  fast.prepare_fails = false;
+  fast.run_fails = true;
+  rejects<std::runtime_error>([&] { registry.invoke<First>(ctx, 4, 1); }, "execute failed");
+  require(original.runs == 3 && fast.runs == 2, "provider failure was retried");
+
+  sdk::Registry absent;
+  add<First>(absent, "base", original, cpu);
+  absent.install_immediate_preference<First>(cpu, {"missing"}, [](int, int) { return true; });
+  absent.freeze();
+  absent.invoke<First>(ctx, 4, 1);
+  require(original.runs == 4, "missing preference lost the default");
+
+  sdk::Registry extended;
+  Calls primary, alternate, preferred;
+  primary.unsupported = 4;
+  extended.add_composed<First>(
+      "primary", cpu,
+      [&](const Context &, int x, int) {
+        return x == primary.unsupported ? Support::No("provider declined") : Support::Yes();
+      },
+      [](const sdk::Registry &, const Context &, int, int) { return Support::Yes(); },
+      [&](const sdk::Registry &, const Context &, int, int) {
+        return std::make_unique<Kernel<First>>(primary);
+      });
+  add<First>(extended, "preferred", preferred, cpu);
+  extended.set_default<First>("primary");
+  extended.add_domain<First>(
+      {"alternate", First::hash,
+       [&](const Context &, int x, int) {
+         return x == alternate.unsupported ? Support::No("no domain") : Support::Yes();
+       },
+       [&](const Context &, int, int) { return std::make_unique<Kernel<First>>(alternate); }, cpu});
+  extended.install_immediate_preference<First>(cpu, {"preferred"}, [](int, int) { return true; });
+  extended.freeze();
+  extended.invoke<First>(ctx, 3, 1);
+  require(primary.runs == 1 && !preferred.runs, "preference replaced an active composition");
+  extended.invoke<First>(ctx, 4, 1);
+  require(preferred.runs == 1 && !alternate.runs, "domain extension lost preference");
+  preferred.unsupported = 4;
+  extended.invoke<First>(ctx, 4, 1);
+  require(alternate.runs == 1, "preference hid a domain extension");
+  preferred.unsupported = 0;
+  alternate.unsupported = 4;
+  rejects<std::invalid_argument>([&] { extended.invoke<First>(ctx, 4, 1); }, "provider declined");
+  require(preferred.runs == 1, "preference widened the domain");
+
+  // A measured preference may coexist with online competition. A miss must
+  // give the online resolver a chance, without retrying a completed call.
+  sdk::Registry shared;
+  Calls baseline, measured, challenger;
+  add<First>(shared, "base", baseline, cpu);
+  add<First>(shared, "measured", measured, cpu);
+  shared.set_default<First>("base");
+  shared.add_challenger<First>(
+      {"online", First::hash, [](const Context &, int, int) { return Support::Yes(); },
+       [&](const Context &, int, int) { return std::make_unique<Kernel<First>>(challenger); }, cpu},
+      [](const sdk::Registry &r, const Context &context, const int &a, const int &v,
+         const std::vector<std::string> &ids) {
+        if (v == 3) return false;
+        r.invoke<First>(context, a, v, {ids.at(0)});
+        return true;
+      });
+  shared.install_immediate_preference<First>(cpu, {"measured"}, [](int, int v) { return v == 1; });
+  shared.freeze();
+  shared.invoke<First>(ctx, 4, 1);
+  shared.invoke<First>(ctx, 4, 2);
+  shared.invoke<First>(ctx, 4, 3);
+  require(measured.runs == 1 && challenger.runs == 1 && baseline.runs == 1,
+          "preference, online selection and default did not run in order");
+}
+
 void test_binding_limit() {
   struct Binding : First {
     static Shape metadata(int) { return {1}; } // equal geometry, different addresses
@@ -495,10 +600,16 @@ void test_selection() {
 
 int main() {
   try {
+    require(selection::valid_id("aten.infini.example@1:Tensor.out"),
+            "generated provider ID rejected by tuning");
+    require(!selection::valid_id("invalid/id") && !selection::valid_id("bad id") &&
+                !selection::valid_id("") && !selection::valid_id(std::string(257, 'x')),
+            "invalid provider ID admitted by tuning");
     test_target_admission();
     test_session();
     test_selector_boundary();
     test_binding_limit();
+    test_immediate_preferences();
     test_selection();
     return 0;
   } catch (const std::exception &error) {

@@ -33,12 +33,11 @@ void launch_bang_matmul_storage(StorageMatmul a, cnrtQueue_t queue) {
 namespace {
 struct Native final : Numeric<contracts::Matmul> {
   static Support supports(const Context &ctx, const Args &a, const Attrs &v) {
-    return eligible(ctx, a, v) ? Support::Yes() : Support::No("MLU Matmul exceeds device kernel domain");
-  }
-  static bool eligible(const Context &ctx, const Args &a, const Attrs &v) {
-    return domain(ctx, a, false) && a.input.dtype() == DataType::kFloat64 &&
-           (!a.input.size(-1) ||
-            a.out.numel() <= (1u << 20) / a.input.size(-1));
+    if (auto status = fp64_input(ctx, a); !status) return status;
+    const auto reduction = a.input.size(-1);
+    if (reduction && a.out.numel() > (1u << 20) / reduction)
+      return Support::No("domain.shape: output elements times reduction width exceeds 2^20");
+    return Support::Yes();
   }
   void execute(const Context &ctx, const Args &a, const Attrs &v) override {
     if (!a.out.numel()) return;

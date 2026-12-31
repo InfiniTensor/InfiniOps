@@ -83,6 +83,18 @@
       }
     }
   ],
+  "session_cases": [
+    {
+      "name": "unrounded_sum_drives_bfloat16_normalization",
+      "attributes": {"eps": 0},
+      "input": {"shape": [1, 2], "dtype": "bfloat16", "values": [1, 1]},
+      "residual": {"shape": [1, 2], "dtype": "bfloat16", "values": [0.07421875, 0]},
+      "weight": {"shape": [2], "dtype": "bfloat16", "values": [1, 1]},
+      "post_residual": null,
+      "out": {"shape": [1, 2], "dtype": "bfloat16", "values": [-7, -7], "expected": [1.03125, 0.96484375], "atol": 0},
+      "residual_out": {"shape": [1, 2], "dtype": "bfloat16", "values": [-7, -7], "expected": [1.078125, 1], "atol": 0}
+    }
+  ],
   "shared_cases": [
     {
       "name": "typed_float16_residual_bfloat16_input_float32_sum",

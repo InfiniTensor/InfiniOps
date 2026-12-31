@@ -96,23 +96,44 @@ inline BangArray array_of(const std::optional<Tensor> &t) {
 }
 
 template<class C> struct Numeric : sdk::Implementation<C> {
+  static constexpr auto domain_role = sdk::DomainRole::Standalone;
   using Args = typename C::Args;
   using Attrs = typename C::Attrs;
   static Support domain(const Context &ctx, const Args &a, bool floats_only = true) {
-    bool ok = active_queue(ctx);
-    C::visit_tensors(a, [&](const char *, const Tensor &t, std::string_view) {
-      ok = ok && t.device() == ctx.device && (floats_only ? floating(t) : storage_type(t) != kBangINVALID)
-           && t.ndim() <= 5 && t.numel() <= (1u << 22);
-      if (!ok) return;
-      std::int64_t last = 0;
-      for (std::size_t d = 0; d < t.ndim(); ++d) {
-        const auto s = t.stride(d);
-        if (t.size(d) > INT32_MAX || s < 0 || s > INT32_MAX) { ok = false; return; }
-        if (t.size(d)) last += (std::int64_t(t.size(d)) - 1) * s;
-        if (last > INT32_MAX / 2) { ok = false; return; }
-      }
+    if (!ctx.stream) return Support::No("domain.stream: explicit queue required");
+    if (!active_queue(ctx)) return Support::No("domain.device: expected the active MLU");
+    Support result = Support::Yes();
+    C::visit_tensors(a, [&](const char *name, const Tensor &t, std::string_view) {
+      if (!result) return;
+      result = storage_domain(ctx, t, floats_only);
+      if (!result) result.reason += std::string(" (") + name + ")";
     });
-    return ok ? Support::Yes() : Support::No("BANG requires supported device storage with bounded strides");
+    return result;
+  }
+
+  static Support fp64_input(const Context &ctx, const Args &a) {
+    if (auto status = domain(ctx, a, false); !status) return status;
+    if (a.input.dtype() != DataType::kFloat64)
+      return Support::No("domain.dtype: input requires FP64");
+    return Support::Yes();
+  }
+
+ private:
+  static Support storage_domain(const Context &ctx, const Tensor &t, bool floats_only) {
+    if (t.device() != ctx.device) return Support::No("domain.device: tensor belongs to another device");
+    if (floats_only ? !floating(t) : storage_type(t) == kBangINVALID)
+      return Support::No("domain.dtype: unsupported BANG storage");
+    if (t.ndim() > 5 || t.numel() > (1u << 22))
+      return Support::No("domain.shape: rank exceeds 5 or element count exceeds 2^22");
+    std::int64_t last = 0;
+    for (std::size_t d = 0; d < t.ndim(); ++d) {
+      const auto s = t.stride(d);
+      if (t.size(d) > INT32_MAX) return Support::No("domain.shape: dimension exceeds int32");
+      if (s < 0 || s > INT32_MAX) return Support::No("domain.layout: requires a nonnegative int32 stride");
+      if (t.size(d)) last += (std::int64_t(t.size(d)) - 1) * s;
+      if (last > INT32_MAX / 2) return Support::No("domain.layout: stride span exceeds kernel limit");
+    }
+    return Support::Yes();
   }
 };
 } // namespace

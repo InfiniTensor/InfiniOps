@@ -24,8 +24,11 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::GatherAxis> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (raw_storage(a.input) && all_dense({&a.input, &a.indices, &a.out}))
-        ? Support::Yes() : Support::No("AscendC GatherAxis requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (!raw_storage(a.input)) return Support::No("domain.dtype: input requires integer or FP64 storage");
+    if (!all_dense({&a.input, &a.indices, &a.out}))
+      return Support::No("domain.layout: requires dense tensor arguments");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     const auto axis = v.axis < 0 ? v.axis + int64_t(a.input.ndim()) : v.axis;

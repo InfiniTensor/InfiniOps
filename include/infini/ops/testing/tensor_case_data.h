@@ -21,6 +21,8 @@ struct TensorCase {
   bool host = false;
   std::vector<double> double_initial, double_expected;
   std::vector<std::uint64_t> unsigned_initial, unsigned_expected;
+  // Optional per-element error term. Existing fixtures remain absolute-only.
+  float relative_tolerance = 0;
 };
 using TensorCases = std::vector<TensorCase>;
 
@@ -116,13 +118,16 @@ void check_tensor_case(const TensorCase &entry, const std::vector<Element> &actu
   const auto expected_size = unsigned_storage ? entry.unsigned_expected.size() : std::is_same_v<Element, double> ? entry.double_expected.size() :
       integer_storage ? entry.integer_expected.size() : entry.expected.size();
   if (actual.size() != expected_size ||
-      !std::isfinite(entry.absolute_tolerance) || entry.absolute_tolerance < 0)
+      !std::isfinite(entry.absolute_tolerance) || entry.absolute_tolerance < 0 ||
+      !std::isfinite(entry.relative_tolerance) || entry.relative_tolerance < 0 ||
+      (std::is_integral_v<Element> && entry.relative_tolerance != 0))
     throw std::runtime_error("invalid tensor-case golden or tolerance");
   for (std::size_t i = 0; i < actual.size(); ++i) {
     bool matches;
     if constexpr (std::is_same_v<Element, double>) {
       matches = std::isfinite(actual[i]) &&
-                std::abs(actual[i] - entry.double_expected[i]) <= entry.absolute_tolerance;
+                std::abs(actual[i] - entry.double_expected[i]) <=
+                    entry.absolute_tolerance + entry.relative_tolerance * std::abs(entry.double_expected[i]);
     } else if constexpr (std::is_integral_v<Element>) {
       matches = unsigned_storage ? static_cast<std::uint64_t>(actual[i]) == entry.unsigned_expected[i]
                                 : integer_storage ? static_cast<std::int64_t>(actual[i]) == entry.integer_expected[i]
@@ -136,7 +141,8 @@ void check_tensor_case(const TensorCase &entry, const std::vector<Element> &actu
       else if (std::isinf(expected))
         matches = value == expected;
       else
-        matches = std::isfinite(value) && std::abs(value - expected) <= entry.absolute_tolerance;
+        matches = std::isfinite(value) && std::abs(value - expected) <=
+                  entry.absolute_tolerance + entry.relative_tolerance * std::abs(expected);
     }
     if (!matches) {
       std::ostringstream reason;

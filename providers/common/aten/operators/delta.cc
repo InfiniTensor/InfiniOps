@@ -249,6 +249,10 @@ struct DeltaBlocks {
 };
 
 template<class A> Support delta_support(const A &a) {
+#ifdef INFINIOPS_ATEN_EXTENSION_UNIT
+  if (a.q.dtype() != DataType::kFloat32)
+    return Support::No("ATen delta extension expects FP32 data");
+#endif
   if (a.q.size(3) > 256 || a.v.size(3) > 256 || a.q.size(1) > 4096 || a.g.numel() > 131072)
     return Support::No("blocked delta expects widths <=256, time <=4096 and <=131072 value rows");
   return Support::Yes();
@@ -282,9 +286,14 @@ struct AtenDeltaGroup {
 };
 void AtenDeltaGroup::publish(infini::ops::sdk::Registry &r) {
   using namespace infini::ops::aten_ops;
+#ifdef INFINIOPS_ATEN_EXTENSION_UNIT
+  bind<DeltaForward, true>(r);
+  bind<DeltaBackward, true>(r);
+#else
   bind<DeltaForward>(r);
   bind<DeltaBackward>(r);
   bind<GroupedDeltaForward>(r);
   bind<GroupedDeltaBackward>(r);
+#endif
 }
 INFINIOPS_IMPLEMENTATION(GROUP, AtenDeltaGroup)

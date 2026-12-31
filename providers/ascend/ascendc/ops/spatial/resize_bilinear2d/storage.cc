@@ -32,8 +32,10 @@ using namespace infini::ops;
 using namespace infini::ops::ascend::vector;
 struct Native final : sdk::Implementation<contracts::ResizeBilinear2d> {
   static Support supports(const Context &c, const Args &a, const Attrs &v) {
-    return active(c) && (wide(a.input) && a.out.IsContiguous())
-        ? Support::Yes() : Support::No("AscendC ResizeBilinear2d requires a supported Ascend910B2C binding");
+    if (auto status = active_domain(c); !status) return status;
+    if (!wide(a.input)) return Support::No("domain.dtype: input must use FP64");
+    if (!a.out.IsContiguous()) return Support::No("domain.layout: out must be contiguous");
+    return Support::Yes();
   }
   void execute(const Context &c, const Args &a, const Attrs &v) override {
     const auto &s = a.input.strides();
