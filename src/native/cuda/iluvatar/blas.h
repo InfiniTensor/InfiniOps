@@ -86,10 +86,19 @@ struct Blas<Device::Type::kIluvatar> : public Runtime<Device::Type::kIluvatar> {
         Load<decltype(get_error)>("cuinferGetErrorString");
     decltype(&cuinferCustomGroupGemm) group_gemm =
         Load<decltype(group_gemm)>("cuinferCustomGroupGemm");
+    decltype(&cuinferGetCustomGemmWorkspace) workspace_i8 =
+        Load<decltype(workspace_i8)>("cuinferGetCustomGemmWorkspace");
+    decltype(&cuinferCustomGemm) gemm_i8 =
+        Load<decltype(gemm_i8)>("cuinferCustomGemm");
 
     bool ready() const {
       return library && create && destroy && set_stream && host_init &&
              device_init && workspace_ex && gemm_ex && get_error && group_gemm;
+    }
+
+    bool ready_w8() const {
+      return library && create && destroy && set_stream && host_init &&
+             device_init && workspace_i8 && gemm_i8;
     }
   };
 
@@ -103,6 +112,10 @@ struct Blas<Device::Type::kIluvatar> : public Runtime<Device::Type::kIluvatar> {
     int workspace_n = 0;
     int workspace_k = 0;
     size_t workspace_required = 0;
+    int w8_workspace_m = 0;
+    int w8_workspace_n = 0;
+    int w8_workspace_k = 0;
+    size_t w8_workspace_required = 0;
 
     explicit CuinferContext(const CuinferApi& api_) : api(api_) {}
     CuinferContext(const CuinferContext&) = delete;
@@ -241,6 +254,96 @@ struct Blas<Device::Type::kIluvatar> : public Runtime<Device::Type::kIluvatar> {
   }
 
   static constexpr bool kHasCuinferGroupedGemm = true;
+
+  // Submit an NN-layout INT8 W8A8 MoE projection through the same cuinfer
+  // custom GEMM interface used by vLLM.  `a` is stored as [expert, K, N],
+  // `b` as [rows, K], and `c` as [rows, N].  The host route counts are exact
+  // compact counts in expert order.  `input_scale` has one value per compact
+  // row and `weight_scale` has one value per expert/output channel.
+  static bool TryCuinferW8A8GroupedGemm(
+      void* stream, int out_features, int rows, int in_features, const void* a,
+      const void* input_scale, const void* weight_scale, const void* b, void* c,
+      const std::vector<int>& expert_counts, float beta = 0.0f,
+      const void* device_counts = nullptr) {
+    if (rows <= 0 || out_features <= 0 || in_features <= 0 || beta != 0.0f)
+      return false;
+    const auto& api = GetCuinferApi();
+    if (!api.ready_w8()) return false;
+    auto queue = static_cast<cudaStream_t>(stream);
+    if (!queue) return false;
+    auto& context = GetCuinferContext(api);
+    int device = -1;
+    if (cudaGetDevice(&device) != cudaSuccess) return false;
+    if (!context.handle &&
+        api.create(&context.handle) != CUINFER_STATUS_SUCCESS)
+      return false;
+    if (api.set_stream(context.handle, queue) != CUINFER_STATUS_SUCCESS)
+      return false;
+
+    cuinferQuantGEMMHostParam host{};
+    cuinferQuantGEMMDeviceParam device_param{};
+    api.host_init(&host);
+    api.device_init(&device_param);
+    // CoreX's W8A8 MoE custom GEMM uses type 2 for the NN run layout.
+    host.type = 2u;
+    context.expert_counts = expert_counts;
+    host.expertCount = static_cast<unsigned>(context.expert_counts.size());
+    // vLLM's production path keeps the per-expert counts on device.  This
+    // avoids a stream synchronization in decode and lets cuinfer consume the
+    // route histogram at launch time.  CoreX still requires a valid host nSize
+    // pointer for type-2 W8A8, so retain the small host extent vector as well.
+    host.nSize = context.expert_counts.data();
+    device_param.nSize = device_counts;
+    device_param.scale = input_scale;
+    device_param.scaleEx = weight_scale;
+
+    const float alpha = 1.0f;
+    const int64_t stride_a = static_cast<int64_t>(out_features) * in_features;
+    const int64_t stride_b = static_cast<int64_t>(rows) * in_features;
+    const int64_t stride_c = static_cast<int64_t>(rows) * out_features;
+    size_t required_workspace = context.w8_workspace_required;
+    cuinferStatus_t status = CUINFER_STATUS_SUCCESS;
+    if (context.w8_workspace_m != out_features ||
+        context.w8_workspace_n != rows || context.w8_workspace_k != in_features ||
+        required_workspace == 0) {
+      status = api.workspace_i8(
+          CUINFER_OP_N, CUINFER_OP_N, out_features, rows, in_features,
+          CUDA_R_8I, out_features, stride_a, CUDA_R_8I, in_features, stride_b,
+          CUDA_R_16BF, out_features, stride_c, 1, CUDA_R_32F, CUDA_R_32F,
+          &required_workspace);
+      if (status != CUINFER_STATUS_SUCCESS) return false;
+      context.w8_workspace_m = out_features;
+      context.w8_workspace_n = rows;
+      context.w8_workspace_k = in_features;
+      context.w8_workspace_required = required_workspace;
+    }
+    if (required_workspace > context.workspace_size) {
+      if (context.workspace) cudaFree(context.workspace);
+      context.workspace = nullptr;
+      context.workspace_size = 0;
+      if (cudaMalloc(&context.workspace, required_workspace) != cudaSuccess)
+        return false;
+      context.workspace_size = required_workspace;
+    }
+    device_param.workspace = context.workspace;
+    const float zero = 0.0f;
+    status = api.gemm_i8(
+        context.handle, queue, CUINFER_POINTER_MODE_HOST, CUINFER_OP_N,
+        CUINFER_OP_N, out_features, rows, in_features, &alpha, a, CUDA_R_8I,
+        out_features, stride_a, b, CUDA_R_8I, in_features, stride_b, &zero, c,
+        CUDA_R_16BF, out_features, stride_c, 1, CUDA_R_32F, CUDA_R_32F, &host,
+        &device_param, CUINFER_BLAS_GEMM_CUSTOM_NONE);
+    if (std::getenv("INFINIOPS_CUINFER_W8_DEBUG")) {
+      static thread_local int debug_calls = 0;
+      if (debug_calls++ >= 8) return status == CUINFER_STATUS_SUCCESS;
+      std::fprintf(stderr,
+                   "[infiniops] cuinfer w8 m=%d n=%d k=%d status=%d experts=%u\n",
+                   out_features, rows, in_features, static_cast<int>(status),
+                   host.expertCount);
+    }
+    return status == CUINFER_STATUS_SUCCESS;
+  }
+
 #else
  public:
   static constexpr bool kHasCuinferGroupedGemm = false;

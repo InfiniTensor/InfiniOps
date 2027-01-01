@@ -7,19 +7,140 @@
 #include "base/moe_w8_a8.h"
 #include "dispatcher.h"
 #include "native/cuda/iluvatar/caster.cuh"
+#include "native/cuda/iluvatar/blas.h"
 #include "native/cuda/iluvatar/quantize_w8a8.cuh"
 #include "native/cuda/iluvatar/runtime_.h"
 #include "native/cuda/ops/moe_fused_dense/kernel.cuh"
 #include "native/cuda/ops/per_channel_quant_i8/kernel.cuh"
 
-#if defined(__IXCC__) && __IVCORE_ARCH_LIST__ == 11
+#if defined(__IXCC__)
 #include "native/cuda/iluvatar/ops/moe_w8_a8/grouped.cuh"
 #endif
 
 namespace infini::ops {
 namespace iluvatar_i8 {
 
-#if defined(__IXCC__) && __IVCORE_ARCH_LIST__ == 11
+#if defined(__IXCC__)
+// Sort a small decode batch into exact expert buckets.  Unlike the block
+// aligned route permutation, this layout is directly consumable by cuinfer's
+// INT8 custom GEMM and keeps an inverse map for the final weighted reduction.
+static __global__ void SortRoutesCompact(int* sorted_pairs, int* permutation,
+                                         int* counts, int* offsets,
+                                         const int* ids, int pairs,
+                                         int experts) {
+  __shared__ int local_counts[256];
+  __shared__ int positions[256];
+  const int lane = threadIdx.x;
+  for (int i = lane; i <= experts; i += blockDim.x) {
+    local_counts[i] = 0;
+    positions[i] = 0;
+  }
+  __syncthreads();
+  for (int pair = lane; pair < pairs; pair += blockDim.x) {
+    const int expert = ids[pair];
+    if (expert >= 0 && expert < experts)
+      atomicAdd(local_counts + expert, 1);
+  }
+  __syncthreads();
+  if (lane == 0) {
+    offsets[0] = 0;
+    for (int expert = 0; expert < experts; ++expert)
+      offsets[expert + 1] = offsets[expert] + local_counts[expert];
+    for (int expert = 0; expert <= experts; ++expert)
+      counts[expert] = local_counts[expert];
+  }
+  __syncthreads();
+  for (int pair = lane; pair < pairs; pair += blockDim.x) {
+    const int expert = ids[pair];
+    if (expert >= 0 && expert < experts) {
+      const int row = offsets[expert] + atomicAdd(positions + expert, 1);
+      sorted_pairs[row] = pair;
+      permutation[pair] = row;
+    }
+  }
+}
+
+static __global__ void PackSortedInt8Rows(const int8_t* input,
+                                          const float* input_scale,
+                                          const int* sorted_pairs,
+                                          int8_t* compact, float* compact_scale,
+                                          int pairs, int topk, int width) {
+  const int row = blockIdx.x;
+  if (row >= pairs) return;
+  const int pair = sorted_pairs[row];
+  if (pair < 0 || pair >= pairs) return;
+  const int token = pair / topk;
+  for (int i = threadIdx.x; i < width; i += blockDim.x)
+    compact[row * width + i] = input[token * width + i];
+  if (threadIdx.x == 0) compact_scale[row] = input_scale[token];
+}
+
+template <typename T>
+static __global__ void QuantizeSortedRows(const T* input,
+                                          const int* sorted_pairs,
+                                          int8_t* compact, float* compact_scale,
+                                          int pairs, int topk, int width) {
+  const int row = blockIdx.x;
+  if (row >= pairs) return;
+  const int pair = sorted_pairs[row];
+  if (pair < 0 || pair >= pairs) return;
+  const int token = pair / topk;
+  // Offset both pointers so QuantizeRow writes source token `token` to
+  // compact destination row `row` without an intermediate token-order buffer.
+  QuantizeRow<false>(input + token * width, compact + row * width,
+                     compact_scale, width, 0);
+}
+
+static __global__ void CombineSortedRoutes(__nv_bfloat16* out,
+                                           const __nv_bfloat16* down,
+                                           const int* permutation,
+                                           const float* weights, int tokens,
+                                           int topk, int hidden) {
+  const int token = blockIdx.x;
+  if (token >= tokens) return;
+  for (int col = threadIdx.x; col < hidden; col += blockDim.x) {
+    float sum = 0.f;
+#pragma unroll
+    for (int route = 0; route < 8; ++route) {
+      if (route >= topk) break;
+      const int pair = token * topk + route;
+      const int row = permutation[pair];
+      if (row >= 0)
+        sum += weights[pair] * __bfloat162float(down[row * hidden + col]);
+    }
+    out[token * hidden + col] = __float2bfloat16(sum);
+  }
+}
+
+static __global__ void CombineSortedRoutesPacked(
+    __nv_bfloat16* out, const __nv_bfloat16* down, const int* permutation,
+    const float* weights, int tokens, int topk, int hidden) {
+  const int token = blockIdx.x;
+  if (token >= tokens) return;
+  const int packed_hidden = hidden / 2;
+  for (int packed = threadIdx.x; packed < packed_hidden;
+       packed += blockDim.x) {
+    const int col = packed * 2;
+    float sum0 = 0.f;
+    float sum1 = 0.f;
+#pragma unroll
+    for (int route = 0; route < 8; ++route) {
+      if (route >= topk) break;
+      const int pair = token * topk + route;
+      const int row = permutation[pair];
+      if (row >= 0) {
+        const __nv_bfloat16* src = down + row * hidden + col;
+        const float weight = weights[pair];
+        sum0 += __bfloat162float(src[0]) * weight;
+        sum1 += __bfloat162float(src[1]) * weight;
+      }
+    }
+    __nv_bfloat16* dst = out + token * hidden + col;
+    dst[0] = __float2bfloat16(sum0);
+    dst[1] = __float2bfloat16(sum1);
+  }
+}
+
 // Each lane transposes a 4 x 4 weight tile. A wider block reads 32
 // adjacent bytes per weight row for the 4096 x 192 gate projection.
 template <int Columns>
@@ -238,6 +359,7 @@ class Operator<MoeW8A8, Device::Type::kIluvatar, 0> : public MoeW8A8 {
   std::vector<Tensor> metadata_;
   size_t bytes_;
   int capacity_ = 0;
+  int compact_workspace_ = 0;
 
  public:
   Operator(Tensor out, Tensor x, Tensor w13, Tensor w2, Tensor s13, Tensor s2,
@@ -268,13 +390,15 @@ class Operator<MoeW8A8, Device::Type::kIluvatar, 0> : public MoeW8A8 {
     const size_t fp16_act = x.dtype() == DataType::kFloat16 ? p : 0;
     bytes_ = sizeof(float) * (m + pairs) + 2 * pairs * (2 * p + h + fp16_act) +
              m * h + pairs * p;
-#if defined(__IXCC__) && __IVCORE_ARCH_LIST__ == 11
+#if defined(__IXCC__)
     if (!fp16_act) capacity_ = iluvatar_i8::GroupCapacity(m, pairs, e, h, p);
+    if (!fp16_act && m <= 16 && e <= 255)
+      compact_workspace_ = 2 * pairs + 2 * (e + 1);
 #endif
   }
 
   size_t workspace_size_in_bytes() const override {
-    return bytes_ + sizeof(int) * capacity_;
+    return bytes_ + sizeof(int) * std::max(capacity_, compact_workspace_);
   }
   bool capture_safe() const override { return true; }
 
@@ -288,6 +412,8 @@ class Operator<MoeW8A8, Device::Type::kIluvatar, 0> : public MoeW8A8 {
         capacity_ && workspace_size_in_bytes_ >= workspace_size_in_bytes() &&
         reinterpret_cast<uintptr_t>(w13.data()) % 16 == 0 &&
         reinterpret_cast<uintptr_t>(w2.data()) % 16 == 0;
+    const bool compact_w8 = !grouped && compact_workspace_ &&
+                            x.dtype() == DataType::kBFloat16;
     moe_detail::Workspace(workspace_, workspace_size_in_bytes_,
                           grouped ? workspace_size_in_bytes() : bytes_, args);
     int device = -1;
@@ -310,30 +436,51 @@ class Operator<MoeW8A8, Device::Type::kIluvatar, 0> : public MoeW8A8 {
           auto down = act + (fp16 ? pairs * p : 0);
           auto qx = reinterpret_cast<int8_t*>(down + pairs * h);
           auto qa = qx + m * h;
+          auto compact_ints = reinterpret_cast<int*>(qa + pairs * p);
+          auto sorted_pairs = compact_ints;
+          auto permutation = sorted_pairs + pairs;
+          auto route_counts = permutation + pairs;
+          auto route_offsets = route_counts + e + 1;
           if constexpr (fp16) {
             per_channel_i8_detail::
                 Kernel<<<std::min(m, 65535), 256, 0, stream>>>(
                     static_cast<const T*>(x.data()), qx, sx, m, h);
-          } else {
+          } else if (!compact_w8) {
             iluvatar_i8::Quantize<false><<<m, 256, 0, stream>>>(
                 static_cast<const T*>(x.data()), qx, sx, h);
           }
-#if defined(__IXCC__) && __IVCORE_ARCH_LIST__ == 11
+#if defined(__IXCC__)
           int* order = nullptr;
           if (grouped) {
             order = reinterpret_cast<int*>(qa + pairs * p);
             iluvatar_i8::GroupRoutes<<<1, 256, 0, stream>>>(
                 order, routes, pairs, e, capacity_);
           }
+          if (compact_w8) {
+            iluvatar_i8::SortRoutesCompact<<<1, 256, 0, stream>>>(
+                sorted_pairs, permutation, route_counts, route_offsets, routes,
+                pairs, e);
+            iluvatar_i8::QuantizeSortedRows<T><<<pairs, 256, 0, stream>>>(
+                static_cast<const T*>(x.data()), sorted_pairs,
+                reinterpret_cast<int8_t*>(down), sa, pairs, k, h);
+          }
+#endif
+          // cuinfer consumes the compact expert histogram from device memory.
+          // Keep only a small host vector for the API's expert-count extent.
+          // The old implementation copied this histogram back and synchronized
+          // once or twice per layer.
+          std::vector<int> compact_host_counts;
+#if defined(__IXCC__)
+          if (compact_w8) compact_host_counts.resize(e, 0);
 #endif
           auto project = [&](T* dst, const int8_t* input, const float* scale,
                              const Tensor& weight, const Tensor& sw, int repeat,
                              int width, int cols) {
             const auto* w = static_cast<const int8_t*>(weight.data());
             const auto* ws = static_cast<const float*>(sw.data());
-#if defined(__IXCC__) && __IVCORE_ARCH_LIST__ == 11
+#if defined(__IXCC__)
             if constexpr (!fp16) {
-              if (m <= 16 && dst == gate && width % 1024 == 0 &&
+              if (!compact_w8 && m <= 16 && dst == gate && width % 1024 == 0 &&
                   cols % 16 == 0 && reinterpret_cast<uintptr_t>(w) % 4 == 0 &&
                   reinterpret_cast<uintptr_t>(input) % 4 == 0) {
                 if (width == 4096 && cols == 192)
@@ -369,10 +516,30 @@ class Operator<MoeW8A8, Device::Type::kIluvatar, 0> : public MoeW8A8 {
               }
             }
 #endif
-            iluvatar_i8::
-                Project<<<pairs*((cols + 63) / 64), dim3(64, 4), 0, stream>>>(
-                    dst, input, scale, w, ws, routes, e, repeat, width, cols,
-                    m == 1);
+            bool used_cuinfer = false;
+#if defined(__IXCC__)
+            if (compact_w8 && !fp16 && dst == gate &&
+                compact_host_counts.size() == static_cast<size_t>(e)) {
+                used_cuinfer = Blas<Device::Type::kIluvatar>::
+                    TryCuinferW8A8GroupedGemm(
+                        stream, cols, pairs, width, w, sa, ws, down, dst,
+                        compact_host_counts, 0.0f, route_counts);
+            }
+            if (!used_cuinfer && compact_w8 && !fp16) {
+              // Retain a complete fallback for deployments without the W8A8
+              // grouped cuinfer entry point.
+              iluvatar_i8::Quantize<false><<<m, 256, 0, stream>>>(
+                  static_cast<const T*>(x.data()), qx, sx, h);
+              iluvatar_i8::PackSortedInt8Rows<<<pairs, 256, 0, stream>>>(
+                  qx, sx, sorted_pairs, reinterpret_cast<int8_t*>(down), sa,
+                  pairs, k, h);
+            }
+#endif
+            if (!used_cuinfer)
+              iluvatar_i8::Project<<<pairs * ((cols + 63) / 64), dim3(64, 4),
+                                     0, stream>>>(
+                  dst, input, scale, w, ws, routes, e, repeat, width, cols,
+                  m == 1);
           };
           project(gate, qx, sx, w13, s13, k, h, 2 * p);
           if constexpr (fp16) {
@@ -386,8 +553,25 @@ class Operator<MoeW8A8, Device::Type::kIluvatar, 0> : public MoeW8A8 {
             iluvatar_i8::Quantize<true>
                 <<<pairs, 256, 0, stream>>>(gate, qa, sa, p);
           }
-#if defined(__IXCC__) && __IVCORE_ARCH_LIST__ == 11
+#if defined(__IXCC__)
           if constexpr (!fp16) {
+            if (compact_w8 &&
+                compact_host_counts.size() == static_cast<size_t>(e) &&
+                  Blas<Device::Type::kIluvatar>::TryCuinferW8A8GroupedGemm(
+                      stream, h, pairs, p, w2.data(), sa, s2.data(), qa, down,
+                      compact_host_counts, 0.0f, route_counts)) {
+                if (h % 2 == 0)
+                  iluvatar_i8::CombineSortedRoutesPacked<<<m, 256, 0, stream>>>(
+                      static_cast<__nv_bfloat16*>(out.data()),
+                      static_cast<const __nv_bfloat16*>(down), permutation,
+                      static_cast<const float*>(weights.data()), m, k, h);
+                else
+                  iluvatar_i8::CombineSortedRoutes<<<m, 256, 0, stream>>>(
+                      static_cast<__nv_bfloat16*>(out.data()),
+                      static_cast<const __nv_bfloat16*>(down), permutation,
+                      static_cast<const float*>(weights.data()), m, k, h);
+                return;
+              }
             if (h == 4096 && p == 96 && k == 8 && m <= 16) {
               if (m > 1) {
                 iluvatar_i8::DownCombineBatch
