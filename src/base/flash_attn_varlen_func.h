@@ -2,6 +2,7 @@
 #define INFINI_OPS_BASE_FLASH_ATTN_VARLEN_FUNC_H_
 
 #include <cassert>
+#include <cstdlib>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -13,6 +14,15 @@ namespace infini::ops {
 // Packed variable-length attention aligned with Dao-AILab FlashAttention's
 // `flash_attn_varlen_func` public interface.
 class FlashAttnVarlenFunc : public Operator<FlashAttnVarlenFunc> {
+  // Hygon PA28 can consume the Qwen TP8 physical page directly.
+  // Keep all other backends and layouts on the original block contract.
+  static bool ValidPagedBlock(const Tensor &query, const Tensor &cache) {
+    return cache.size(1) % 256 == 0 ||
+           (query.device().type() == Device::Type::kHygon &&
+            cache.size(1) == 64 && cache.size(2) == 1 && cache.size(3) == 128 &&
+            query.size(1) == 4 && std::getenv("BW_SPLIT4") != nullptr);
+  }
+
  public:
   static constexpr bool kAutomaticDefault = true;
 
@@ -90,7 +100,7 @@ class FlashAttnVarlenFunc : public Operator<FlashAttnVarlenFunc> {
          s_dmask->shape() != Tensor::Shape{0}))
       return false;
     if (block_table && (block_table->size(0) != cu_seqlens_q.size(0) - 1 ||
-                        !block_table->IsContiguous() || k.size(1) % 256 != 0))
+                        !block_table->IsContiguous() || !ValidPagedBlock(q, k)))
       return false;
     if (alibi_slopes &&
         (!alibi_slopes->IsContiguous() ||
@@ -275,9 +285,9 @@ class FlashAttnVarlenFunc : public Operator<FlashAttnVarlenFunc> {
       assert(block_table->ndim() == 2 &&
              block_table->size(0) + 1 == cu_seqlens_q.size(0) &&
              block_table_dtype_ == DataType::kInt32 &&
-             block_table->IsContiguous() && k.size(1) % 256 == 0 &&
+             block_table->IsContiguous() && ValidPagedBlock(q, k) &&
              "`FlashAttnVarlenFunc` requires a contiguous int32 block table "
-             "and page size divisible by 256");
+             "and a supported physical page size");
     }
     if (alibi_slopes.has_value()) {
       assert(

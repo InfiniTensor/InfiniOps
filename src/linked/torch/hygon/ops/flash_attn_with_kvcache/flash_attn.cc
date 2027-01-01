@@ -97,17 +97,23 @@ std::vector<at::Tensor> FlashAttnKvcache::Call(
             expanded=lookup(block_table->data_ptr(),block_table->get_device(),block_table->size(0),block_table->size(1),ratio);
         }
     }
-    const int64_t kPageSize=expanded?block_size/ratio:((std::getenv("BW_SPLIT4")&&q.size(2)==4&&q.size(0)>=14&&k_cache.size(2)==1)?64:128);
+    // A 64-token logical block can be consumed directly by PA28. Keep
+    // the original table and its lifetime, with no per-layer page math.
+    const bool direct64 = block_size == 64 && q.dim() == 4 && q.size(2) == 4 &&
+                          k_cache.size(2) == 1 && std::getenv("BW_SPLIT4");
+    const bool split64 = std::getenv("BW_SPLIT4") && q.size(2) == 4 &&
+                         q.size(0) >= 14 && k_cache.size(2) == 1;
+    const int64_t kPageSize = expanded ? block_size / ratio : ((direct64 || split64) ? 64 : 128);
     TORCH_CHECK(block_size > 0 && block_size % kPageSize == 0,
-                "PA28 requires KV blocks divisible by 128");
+                "PA28 requires KV blocks divisible by the physical page size ", kPageSize);
     const auto pages = block_size / kPageSize;
     keys = k_cache.view({-1, kPageSize, k_cache.size(2), k_cache.size(3)});
     values = v_cache.view({-1, kPageSize, v_cache.size(2), v_cache.size(3)});
     if(expanded){
       block_table=at::from_blob(expanded,{block_table->size(0),block_table->size(1)*pages},block_table->options());
-    }else{
+    } else if (pages > 1) {
         auto offsets = at::arange(pages, block_table->options());
-    block_table = (block_table->unsqueeze(-1) * pages + offsets).flatten(1);
+        block_table = (block_table->unsqueeze(-1) * pages + offsets).flatten(1);
     }
     // Decode-only D128, Qwen3 TP8 with one KV head. The same stream writes
     // the shared query offsets and the physical table on each graph replay.

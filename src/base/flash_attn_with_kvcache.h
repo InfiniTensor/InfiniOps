@@ -2,6 +2,7 @@
 #define INFINI_OPS_BASE_FLASH_ATTN_WITH_KVCACHE_H_
 
 #include <cassert>
+#include <cstdlib>
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
@@ -40,6 +41,15 @@ class FlashAttnWithKvcacheConfig : public Config {
 // Inference attention with an optional in-place KV-cache update, aligned with
 // Dao-AILab FlashAttention's `flash_attn_with_kvcache` public interface.
 class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
+  // Hygon PA28 can consume the Qwen TP8 physical page directly.
+  // Keep all other backends and layouts on the original block contract.
+  static bool ValidPagedBlock(const Tensor &query, const Tensor &cache) {
+    return cache.size(1) % 256 == 0 ||
+           (query.device().type() == Device::Type::kHygon &&
+            cache.size(1) == 64 && cache.size(2) == 1 && cache.size(3) == 128 &&
+            query.size(2) == 4 && std::getenv("BW_SPLIT4") != nullptr);
+  }
+
  public:
   static constexpr bool kAutomaticDefault = true;
 
@@ -136,7 +146,7 @@ class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
     if (block_table) {
       if (block_table->ndim() != 2 || block_table->size(0) != q.size(0) ||
           block_table->dtype() != DataType::kInt32 ||
-          !block_table->IsContiguous() || k_cache.size(1) % 256 != 0)
+          !block_table->IsContiguous() || !ValidPagedBlock(q, k_cache))
         return false;
     } else if (!cache_batch_idx && k_cache.size(0) < q.size(0))
       return false;
@@ -421,9 +431,9 @@ class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
     if (has_block_table_) {
       assert(block_table->ndim() == 2 && block_table->size(0) == batch_size_ &&
              block_table_dtype_ == DataType::kInt32 &&
-             block_table->IsContiguous() && k_cache.size(1) % 256 == 0 &&
+             block_table->IsContiguous() && ValidPagedBlock(q, k_cache) &&
              "`FlashAttnWithKvcache` requires a contiguous int32 block table "
-             "and page size divisible by 256");
+             "and a supported physical page size");
     } else {
       assert((has_cache_batch_idx_ || k_cache.size(0) >= batch_size_) &&
              "`FlashAttnWithKvcache` cache batch is too small");
