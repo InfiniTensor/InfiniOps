@@ -4,11 +4,30 @@
 #include "torch/stream_guard.h"
 #include "torch/tensor_.h"
 
+#if defined(WITH_MARS)
+#include <ATen/core/Generator.h>
+
+#include <cmath>
+#include <limits>
+#include <optional>
+#include <vector>
+#endif
+
 #if defined(WITH_ILUVATAR) && TORCH_VERSION_MAJOR == 2 && \
     TORCH_VERSION_MINOR == 4
 #include <ATen/ops/_scaled_dot_product_attention_math.h>
 
 #include <limits>
+#endif
+
+#if defined(WITH_MARS)
+std::vector<at::Tensor> mha_fwd(
+    at::Tensor& q, const at::Tensor& k, const at::Tensor& v,
+    std::optional<at::Tensor>& out, std::optional<at::Tensor>& alibi_slopes,
+    std::optional<at::Tensor>& attn_mask, float dropout_p, float softmax_scale,
+    bool is_causal, int window_size_left, int window_size_right, float softcap,
+    bool return_softmax, std::optional<at::Generator> generator,
+    std::optional<at::Tensor>& s_aux, bool return_max_logit);
 #endif
 
 namespace infini::ops {
@@ -58,6 +77,50 @@ void Operator<ScaledDotProductAttention, kDev, 1>::operator()(
   if (scale.has_value()) {
     at_scale = *scale;
   }
+
+#if defined(WITH_MARS)
+  if constexpr (kDev == Device::Type::kMars) {
+    // Mars PyTorch overrides `F.scaled_dot_product_attention` to route
+    // half/bfloat16 CUDA inputs through `flash_attn_2_cuda.mha_fwd` instead of
+    // ATen math. Match that dispatch directly for bit-exact reference parity.
+    const bool flash_dtype =
+        query_type_ == DataType::kFloat16 || query_type_ == DataType::kBFloat16;
+    if (query_shape_.size() == 4 && flash_dtype && at_query.is_cuda() &&
+        query_shape_.back() <= 256 &&
+        query_shape_.back() == key_shape_.back() &&
+        query_shape_.back() == value_shape_.back()) {
+      auto query_t = at_query.transpose(-2, -3);
+      auto key_t = at_key.transpose(-2, -3);
+      auto value_t = at_value.transpose(-2, -3);
+      std::optional<at::Tensor> out_opt;
+      std::optional<at::Tensor> alibi_slopes;
+      std::optional<at::Tensor> mask_opt;
+      if (at_attn_mask.has_value()) {
+        if (at_attn_mask->scalar_type() == at::kBool) {
+          auto mask = at::zeros(at_attn_mask->sizes(),
+                                at_query.options().dtype(at::kFloat));
+          mask.masked_fill_(at_attn_mask->logical_not(),
+                            -std::numeric_limits<double>::infinity());
+          mask_opt = mask.to(at_query.scalar_type());
+        } else {
+          mask_opt = at_attn_mask->to(at_query.scalar_type());
+        }
+      }
+      std::optional<at::Tensor> s_aux;
+      const float softmax_scale = static_cast<float>(
+          scale.has_value()
+              ? *scale
+              : std::pow(static_cast<double>(query_shape_.back()), -0.5));
+      auto result = ::mha_fwd(query_t, key_t, value_t, out_opt, alibi_slopes,
+                              mask_opt, static_cast<float>(dropout_p),
+                              softmax_scale, is_causal, -1, -1, 0.0f, false,
+                              std::optional<at::Generator>{}, s_aux, false);
+      TORCH_CHECK(!result.empty(), "flash_attn mha_fwd returned no output");
+      at_out.copy_(result.front().transpose(-2, -3));
+      return;
+    }
+  }
+#endif
 
 #if TORCH_VERSION_MAJOR > 2 || \
     (TORCH_VERSION_MAJOR == 2 && TORCH_VERSION_MINOR >= 5)

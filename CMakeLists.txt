@@ -226,6 +226,10 @@ if(WITH_MOORE)
     set(CMAKE_C_COMPILER "${CMAKE_CURRENT_SOURCE_DIR}/scripts/mcc_wrapper.sh")
     set(CMAKE_CXX_COMPILER "${CMAKE_CURRENT_SOURCE_DIR}/scripts/mcc_wrapper.sh")
 endif()
+if(WITH_MARS)
+    set(CMAKE_C_COMPILER "${CMAKE_CURRENT_SOURCE_DIR}/scripts/htcc_wrapper.sh")
+    set(CMAKE_CXX_COMPILER "${CMAKE_CURRENT_SOURCE_DIR}/scripts/htcc_wrapper.sh")
+endif()
 enable_language(CXX)
 
 if(BUILD_NVIDIA_FLASH_INFERENCE AND NOT WITH_NVIDIA)
@@ -290,7 +294,7 @@ endif()
  # consume DLPack views and their own runtime. Discover Torch lazily only when
  # native Torch wrappers or a selected linked Torch transport need it.
 macro(infiniops_find_torch)
-    if(WITH_MARS AND WITH_TORCH AND WITH_LINKED)
+    if(WITH_MARS AND WITH_TORCH)
         find_package(Python COMPONENTS Interpreter Development.Embed REQUIRED)
     else()
         find_package(Python COMPONENTS Interpreter REQUIRED)
@@ -358,7 +362,7 @@ macro(infiniops_find_torch)
             -Wl,--no-as-needed ${TORCH_HIP_LIB} ${C10_HIP_LIB} -Wl,--as-needed)
     endif()
 
-    if(WITH_MARS AND WITH_TORCH AND WITH_LINKED)
+    if(WITH_MARS AND WITH_TORCH)
         # The Mars FlashAttention wheel loads libtorch_python without declaring
         # its libpython dependency, so keep the embedding library in our chain.
         list(APPEND TORCH_LIBRARIES Python::Python)
@@ -603,8 +607,6 @@ if(WITH_MARS)
     if(NOT HPCC_PATH)
         set(HPCC_PATH "/opt/hpcc")
     endif()
-    set(CMAKE_C_COMPILER   ${CMAKE_CURRENT_SOURCE_DIR}/scripts/htcc_wrapper.sh)
-    set(CMAKE_CXX_COMPILER ${CMAKE_CURRENT_SOURCE_DIR}/scripts/htcc_wrapper.sh)
 
     include_directories("${HPCC_PATH}/include")
     include_directories("${HPCC_PATH}/tools/cu-bridge/include")
