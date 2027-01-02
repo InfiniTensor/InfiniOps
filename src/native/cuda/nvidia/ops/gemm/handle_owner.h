@@ -3,7 +3,9 @@
 
 #include <cublas_v2.h>
 #include <cuda.h>
+#include <cuda_runtime_api.h>
 
+#include <cstddef>
 #include <cstdio>
 #include <map>
 #include <memory>
@@ -20,6 +22,8 @@ namespace infini::ops {
 // The caller must not reset/destroy the CUDA context while such instances live.
 class NvidiaGemmHandle {
  public:
+  static constexpr std::size_t kDefaultWorkspaceBytes = 32U * 1024U * 1024U;
+
   static std::shared_ptr<NvidiaGemmHandle> Acquire(
       int device, cublasMath_t math_mode = CUBLAS_DEFAULT_MATH) {
     const auto context = CurrentContext();
@@ -63,6 +67,14 @@ class NvidiaGemmHandle {
     if (status != CUBLAS_STATUS_SUCCESS) {
       ReportCleanupError("destroying handle", static_cast<int>(status));
     }
+    if (workspace_ != nullptr) {
+      const auto free_status = cudaFree(workspace_);
+      if (free_status != cudaSuccess) {
+        ReportCleanupError("freeing GEMM workspace",
+                           static_cast<int>(free_status));
+      }
+      workspace_ = nullptr;
+    }
     CUcontext popped{};
     const auto pop = cuCtxPopCurrent(&popped);
     if (pop != CUDA_SUCCESS) {
@@ -81,6 +93,9 @@ class NvidiaGemmHandle {
     }
     return handle_;
   }
+
+  void* workspace() const noexcept { return workspace_; }
+  std::size_t workspace_bytes() const noexcept { return workspace_bytes_; }
 
  private:
   explicit NvidiaGemmHandle(CUcontext context, cublasMath_t math_mode)
@@ -111,6 +126,24 @@ class NvidiaGemmHandle {
             std::to_string(static_cast<int>(math_status)));
       }
     }
+    // Bind a reusable 32 MiB workspace (matching PyTorch cuBLAS setup) so
+    // cuBLAS can select split-K / fast Ampere TensorCore kernels without
+    // per-call allocations during eager execution or CUDA Graph capture.
+    const auto alloc_status = cudaMalloc(&workspace_, kDefaultWorkspaceBytes);
+    if (alloc_status == cudaSuccess && workspace_ != nullptr) {
+      const auto ws_status =
+          cublasSetWorkspace(handle_, workspace_, kDefaultWorkspaceBytes);
+      if (ws_status == CUBLAS_STATUS_SUCCESS) {
+        workspace_bytes_ = kDefaultWorkspaceBytes;
+      } else {
+        const auto free_status = cudaFree(workspace_);
+        if (free_status != cudaSuccess) {
+          ReportCleanupError("freeing unbound GEMM workspace",
+                             static_cast<int>(free_status));
+        }
+        workspace_ = nullptr;
+      }
+    }
   }
 
   static CUcontext CurrentContext() {
@@ -131,6 +164,8 @@ class NvidiaGemmHandle {
   CUcontext context_{};
   std::thread::id worker_;
   cublasHandle_t handle_{};
+  void* workspace_{nullptr};
+  std::size_t workspace_bytes_{0};
 };
 
 }  // namespace infini::ops

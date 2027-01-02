@@ -2091,7 +2091,13 @@ def _get_all_ops(
         # provider header added there stays coupled to its compiled target.
         excluded_headers.update(
             {
-                (_SRC_DIR / "native/cuda/nvidia/ops/flash_attn_with_kvcache").resolve(),
+                (
+                    _SRC_DIR / "native/cuda/nvidia/ops/flash_attn_with_kvcache/kernel.h"
+                ).resolve(),
+                (
+                    _SRC_DIR
+                    / "native/cuda/nvidia/ops/flash_attn_with_kvcache/mla_kernel.h"
+                ).resolve(),
                 (_SRC_DIR / "native/cuda/nvidia/ops/flash_attn_varlen_func").resolve(),
             }
         )
