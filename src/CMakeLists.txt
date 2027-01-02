@@ -1190,10 +1190,14 @@ if(WITH_ASCEND AND TORCH_SOURCES)
     file(STRINGS "${_torch_npu_stream_header}" _torch_npu_external_stream_api
         REGEX "getStreamFromExternal")
     if(NOT _torch_npu_external_stream_api)
-        message(FATAL_ERROR
-            "torch_npu ${_torch_npu_version} does not provide "
-            "`c10_npu::getStreamFromExternal`; install a compatible release "
-            "such as torch_npu 2.10.0.post4 or newer.")
+        # `torch_npu` 2.10.0 (unpatched) has no public `getStreamFromExternal`.
+        # Fall back to Torch's current NPU stream and synchronize it with
+        # InfiniRT's ACL stream at ATen provider boundaries.
+        message(STATUS
+            "torch_npu ${_torch_npu_version} has no `getStreamFromExternal`; "
+            "using synchronized stream fallback")
+        target_compile_definitions(infiniops PRIVATE
+            INFINI_OPS_TORCH_NPU_NO_EXTERNAL_STREAM=1)
     endif()
 
     find_library(TORCH_NPU_LIB torch_npu

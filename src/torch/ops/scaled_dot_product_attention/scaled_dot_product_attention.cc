@@ -59,6 +59,32 @@ void Operator<ScaledDotProductAttention, kDev, 1>::operator()(
     at_scale = *scale;
   }
 
+#if defined(WITH_ASCEND)
+  if constexpr (kDev == Device::Type::kAscend) {
+    if (at_attn_mask.has_value() && at_attn_mask->scalar_type() != at::kBool) {
+      // HF's SDPA integration on NPU passes a 4D boolean mask where True means
+      // "attend" (transformers 5.x `sdpa_mask`). InfiniLM builds an additive
+      // 0/-inf mask; convert it to the same boolean layout so ATen dispatches
+      // to `npu_fusion_attention_v3 -> aclnnFlashAttentionScore` like HF.
+      at_attn_mask = at_attn_mask->to(at::kBool).logical_not();
+      if (at_attn_mask->dim() == 2) {
+        at_attn_mask = at_attn_mask->view(
+            {1, 1, at_attn_mask->size(0), at_attn_mask->size(1)});
+      } else if (at_attn_mask->dim() == 3) {
+        at_attn_mask = at_attn_mask->unsqueeze(1);
+      }
+      const auto batch = static_cast<int64_t>(query_shape_[0]);
+      if (at_attn_mask->size(0) != batch) {
+        at_attn_mask =
+            at_attn_mask
+                ->expand({batch, at_attn_mask->size(1), at_attn_mask->size(2),
+                          at_attn_mask->size(3)})
+                .contiguous();
+      }
+    }
+  }
+#endif
+
 #if TORCH_VERSION_MAJOR > 2 || \
     (TORCH_VERSION_MAJOR == 2 && TORCH_VERSION_MINOR >= 5)
   auto result = at::scaled_dot_product_attention(
