@@ -42,6 +42,23 @@ class CudaSoftmax : public Softmax {
         RuntimeUtils<Backend::kDeviceType>::GetOptimalBlockSize(), 1024);
     if (row_count_ == 0 || dim_size_ == 0) return;
 
+    auto is_contiguous_strides = [&](const auto& strides) {
+      Tensor::Stride expected = 1;
+      for (size_t axis = ndim_; axis > 0; --axis) {
+        const size_t i = axis - 1;
+        if (out_shape_[i] > 1 && strides[i] != expected) {
+          return false;
+        }
+        expected *= static_cast<Tensor::Stride>(out_shape_[i]);
+      }
+      return true;
+    };
+    if (dim_ == static_cast<int64_t>(ndim_ - 1) &&
+        is_contiguous_strides(input_strides_) &&
+        is_contiguous_strides(out_strides_)) {
+      return;
+    }
+
     const size_t shape_size = ndim_ * sizeof(*d_shape_);
     const size_t strides_size = ndim_ * sizeof(*d_input_strides_);
     const size_t metadata_size = shape_size + 2 * strides_size;

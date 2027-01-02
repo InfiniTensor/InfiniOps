@@ -1882,6 +1882,12 @@ def _matches_scan_dir(impl_path, scan_dirs):
         if "linked" not in scan_dirs:
             return False
 
+        # A linked implementation can be nested under both its transport
+        # (for example ``torch``) and device (for example ``nvidia``). The
+        # device match must not enable a transport that the build disabled.
+        if "torch" in linked_path.parts and "torch" not in scan_dirs:
+            return False
+
         try:
             ops_index = linked_path.parts.index("ops")
         except ValueError:
