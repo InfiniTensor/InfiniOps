@@ -41,7 +41,7 @@ class Div : public Operator<Div> {
 
   Div(const Tensor input, const Tensor other,
       const std::optional<std::string> rounding_mode, Tensor out)
-      : Div(input, other, out) {
+      : Div{input, other, out} {
     rounding_mode_ = rounding_mode;
   }
 
@@ -66,7 +66,7 @@ class Div : public Operator<Div> {
 
   Div(const Tensor input, const double other,
       const std::optional<std::string> rounding_mode, Tensor out)
-      : Div(input, other, out) {
+      : Div{input, other, out} {
     rounding_mode_ = rounding_mode;
   }
 
