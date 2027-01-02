@@ -80,6 +80,31 @@ __global__ void RotaryEmbeddingKernel(
   }
 }
 
+template <Device::Type kDev, typename T, typename TCache, bool kIsNeox,
+          bool kStagedRounding>
+__global__ void RotaryEmbeddingSingleTokenKernel(
+    const int64_t* __restrict__ positions, T* query, T* key,
+    const TCache* __restrict__ cos_sin_cache, int64_t cache_token_stride,
+    int64_t query_head_stride, int64_t key_head_stride, size_t num_heads,
+    size_t num_kv_heads, size_t rot_dim, size_t rope_dim_offset, bool inverse) {
+  const size_t head_slot = static_cast<size_t>(blockIdx.x);
+  const int64_t position = positions[0];
+  const TCache* cache = cos_sin_cache + position * cache_token_stride;
+  const size_t embed_dim = rot_dim / 2;
+  T* data = nullptr;
+  if (head_slot < num_heads) {
+    data = query + head_slot * query_head_stride + rope_dim_offset;
+  } else if (key != nullptr && head_slot < num_heads + num_kv_heads) {
+    data = key + (head_slot - num_heads) * key_head_stride + rope_dim_offset;
+  } else {
+    return;
+  }
+  for (size_t pair = threadIdx.x; pair < embed_dim; pair += blockDim.x) {
+    ApplyRotaryPair<kDev, T, TCache, kIsNeox, kStagedRounding>(
+        data, cache, pair, embed_dim, inverse);
+  }
+}
+
 }  // namespace infini::ops
 
 #endif

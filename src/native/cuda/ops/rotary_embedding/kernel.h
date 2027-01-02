@@ -38,6 +38,29 @@ class CudaRotaryEmbedding : public RotaryEmbedding {
               key.has_value() ? reinterpret_cast<T*>(key->data()) : nullptr;
           auto launch = [&](auto neox_tag) {
             constexpr bool kIsNeox = decltype(neox_tag)::value;
+            if constexpr (Backend::kDeviceType == Device::Type::kMars ||
+                          Backend::kDeviceType == Device::Type::kMetax) {
+              if (num_tokens_ == 1) {
+                const size_t total_heads =
+                    num_heads_ + (key_data != nullptr ? num_kv_heads_ : 0);
+                const size_t embed_dim = rot_dim_ / 2;
+                if (total_heads > 0 && embed_dim > 0) {
+                  const unsigned threads = static_cast<unsigned>(
+                      embed_dim <= 64 ? 64 : (embed_dim <= 128 ? 128 : 256));
+                  RotaryEmbeddingSingleTokenKernel<
+                      Backend::kDeviceType, T, TCache, kIsNeox, kStagedRounding>
+                      <<<static_cast<uint32_t>(total_heads), threads, 0,
+                         cuda_stream>>>(
+                          reinterpret_cast<const int64_t*>(positions.data()),
+                          reinterpret_cast<T*>(query.data()), key_data,
+                          reinterpret_cast<const TCache*>(cos_sin_cache.data()),
+                          cos_sin_cache_strides_[0], query_head_stride_,
+                          key_head_stride_, num_heads_, num_kv_heads_, rot_dim_,
+                          rope_dim_offset_, inverse_);
+                  return;
+                }
+              }
+            }
             RotaryEmbeddingKernel<Backend::kDeviceType, T, TCache, kIsNeox,
                                   kStagedRounding>
                 <<<static_cast<uint32_t>(num_tokens_), 256, 0, cuda_stream>>>(

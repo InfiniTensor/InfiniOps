@@ -15,6 +15,8 @@ class Operator<RotaryEmbedding, Device::Type::kMetax, 2>
  public:
   using CudaRotaryEmbedding<Runtime<Device::Type::kMetax>,
                             true>::CudaRotaryEmbedding;
+
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

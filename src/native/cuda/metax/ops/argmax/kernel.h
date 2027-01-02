@@ -14,6 +14,8 @@ class Operator<Argmax, Device::Type::kMetax>
     : public CudaArgmax<Runtime<Device::Type::kMetax>> {
  public:
   using CudaArgmax<Runtime<Device::Type::kMetax>>::CudaArgmax;
+
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

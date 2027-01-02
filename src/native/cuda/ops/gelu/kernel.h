@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <stdexcept>
 #include <vector>
@@ -84,6 +85,25 @@ class CudaGelu : public Gelu {
           constexpr int kBlockSize = ListGet<1>(list_tag);
 
           if (approximate_ == "tanh") {
+            if constexpr (Backend::kDeviceType == Device::Type::kMars ||
+                          Backend::kDeviceType == Device::Type::kMetax) {
+              if constexpr (IsFP16<Backend::kDeviceType, T> ||
+                            IsBFloat16<Backend::kDeviceType, T>) {
+                if (is_input_contiguous_ && is_out_contiguous_ &&
+                    (output_size_ % 8 == 0) &&
+                    (reinterpret_cast<uintptr_t>(input.data()) % 16 == 0) &&
+                    (reinterpret_cast<uintptr_t>(out.data()) % 16 == 0)) {
+                  const size_t nvec = output_size_ >> 3;
+                  const unsigned vblocks = static_cast<unsigned>(
+                      std::min<size_t>((nvec + 255) / 256, 65535));
+                  GelutanhContiguousVec8Kernel<Backend::kDeviceType, T>
+                      <<<vblocks, 256, 0, cuda_stream>>>(
+                          reinterpret_cast<uint4*>(out.data()),
+                          reinterpret_cast<const uint4*>(input.data()), nvec);
+                  return;
+                }
+              }
+            }
             GelutanhInfinilmKernel<Backend::kDeviceType, T, kBlockSize>
                 <<<grid, block, 0, cuda_stream>>>(
                     reinterpret_cast<T*>(out.data()),

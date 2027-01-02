@@ -154,10 +154,7 @@ __global__ void SoftmaxInfinilmKernel(
   for (size_t i = threadIdx.x; i < dim_size; i += block_size) {
     float value = Caster<kDev>::template Cast<float>(
         input[input_base + i * input_dim_stride]);
-    float exp_value = expf(value - max_value);
-    thread_sum += exp_value;
-    out[out_base + i * out_dim_stride] =
-        Caster<kDev>::template Cast<T>(exp_value);
+    thread_sum += expf(value - max_value);
   }
 
   float block_sum = BlockSum<block_size>(thread_sum);
@@ -168,10 +165,10 @@ __global__ void SoftmaxInfinilmKernel(
   __syncthreads();
 
   for (size_t i = threadIdx.x; i < dim_size; i += block_size) {
-    float value =
-        Caster<kDev>::template Cast<float>(out[out_base + i * out_dim_stride]);
+    float value = Caster<kDev>::template Cast<float>(
+        input[input_base + i * input_dim_stride]);
     out[out_base + i * out_dim_stride] =
-        Caster<kDev>::template Cast<T>(value / sum_value);
+        Caster<kDev>::template Cast<T>(expf(value - max_value) / sum_value);
   }
 }
 

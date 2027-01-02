@@ -1,0 +1,1289 @@
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <type_traits>
+
+#if defined(__MACA__) || defined(__MXCC__) || \
+    (defined(WITH_METAX) && !defined(WITH_MARS))
+#ifndef INFINI_GQA_DECODE_TARGET_METAX
+#define INFINI_GQA_DECODE_TARGET_METAX 1
+#endif
+#include "native/cuda/metax/caster.cuh"
+#include "native/cuda/metax/data_type_.h"
+#include "native/cuda/metax/ops/flash_attn_with_kvcache/gqa_decode.h"
+#include "native/cuda/metax/runtime_.h"
+#else
+#ifndef INFINI_GQA_DECODE_TARGET_MARS
+#define INFINI_GQA_DECODE_TARGET_MARS 1
+#endif
+#include "native/cuda/mars/caster.cuh"
+#include "native/cuda/mars/data_type_.h"
+#include "native/cuda/mars/ops/flash_attn_with_kvcache/gqa_decode.h"
+#include "native/cuda/mars/runtime_.h"
+#endif
+
+namespace infini::ops {
+namespace {
+
+#if defined(INFINI_GQA_DECODE_TARGET_METAX)
+using GqaStream = mcStream_t;
+#define GQA_MALLOC mcMalloc
+#define GQA_FREE mcFree
+#define GQA_SUCCESS mcSuccess
+#else
+using GqaStream = hcStream_t;
+#define GQA_MALLOC hcMalloc
+#define GQA_FREE hcFree
+#define GQA_SUCCESS hcSuccess
+#endif
+
+constexpr float kLog2e = 1.4426950408889634074f;
+constexpr int kWaveSize = 64;
+constexpr int kWaves = 8;                     // 512 threads/CTA (16.6 KB smem)
+constexpr int kThreads = kWaveSize * kWaves;  // 512 threads/CTA
+constexpr int kTargetSms = 104;               // Mars X203 & MetaX C550
+constexpr int kMaxSplits = 104;
+constexpr int kSingleSplitThreshold = 8;  // eliminates kv=63 single-CTA cliff
+
+constexpr std::size_t AlignUp256(std::size_t n) {
+  return (n + 255u) & ~static_cast<std::size_t>(255u);
+}
+
+__device__ __forceinline__ float U32BitsToF32(uint32_t u) {
+  float f;
+  std::memcpy(&f, &u, sizeof(float));
+  return f;
+}
+
+template <typename T>
+__device__ __forceinline__ float ToF32(T v) {
+  return Caster<INFINI_GQA_DECODE_DEVICE>::template Cast<float>(v);
+}
+
+template <typename T>
+__device__ __forceinline__ T FromF32(float v) {
+  if constexpr (std::is_same_v<T, cuda_bfloat16>) {
+    return __float2bfloat16_rn(v);
+  } else if constexpr (std::is_same_v<T, __half>) {
+    return __float2half_rn(v);
+  } else {
+    return Caster<INFINI_GQA_DECODE_DEVICE>::template Cast<T>(v);
+  }
+}
+
+// Address-free register unpack (avoids taking &vec on uint4, which can trigger
+// local-memory stack spills on mxcc/htcc). For BF16, shifting the 16-bit lanes
+// directly into the upper half of FP32 is 100% IEEE-754 bit-exact.
+template <typename T>
+__device__ __forceinline__ void UnpackU32Pair(uint32_t u, float& lo,
+                                              float& hi) {
+  if constexpr (std::is_same_v<T, cuda_bfloat16>) {
+    lo = U32BitsToF32(u << 16);
+    hi = U32BitsToF32(u & 0xffff0000u);
+  } else if constexpr (std::is_same_v<T, __half>) {
+    uint16_t u0 = static_cast<uint16_t>(u & 0xffffu);
+    uint16_t u1 = static_cast<uint16_t>(u >> 16);
+    __half h0, h1;
+    std::memcpy(&h0, &u0, sizeof(uint16_t));
+    std::memcpy(&h1, &u1, sizeof(uint16_t));
+    lo = __half2float(h0);
+    hi = __half2float(h1);
+  } else {
+    T e[2];
+    std::memcpy(e, &u, sizeof(uint32_t));
+    lo = ToF32(e[0]);
+    hi = ToF32(e[1]);
+  }
+}
+
+template <typename T>
+__device__ __forceinline__ uint32_t PackU32Pair(float lo, float hi) {
+  T t0 = FromF32<T>(lo);
+  T t1 = FromF32<T>(hi);
+  uint16_t u0, u1;
+  std::memcpy(&u0, &t0, sizeof(uint16_t));
+  std::memcpy(&u1, &t1, sizeof(uint16_t));
+  return static_cast<uint32_t>(u0) | (static_cast<uint32_t>(u1) << 16);
+}
+
+template <typename T>
+__device__ __forceinline__ void UnpackVec8(uint4 vec, float (&out)[8]) {
+  UnpackU32Pair<T>(vec.x, out[0], out[1]);
+  UnpackU32Pair<T>(vec.y, out[2], out[3]);
+  UnpackU32Pair<T>(vec.z, out[4], out[5]);
+  UnpackU32Pair<T>(vec.w, out[6], out[7]);
+}
+
+template <typename T>
+__device__ __forceinline__ uint4 PackVec8(const float (&vals)[8]) {
+  return make_uint4(
+      PackU32Pair<T>(vals[0], vals[1]), PackU32Pair<T>(vals[2], vals[3]),
+      PackU32Pair<T>(vals[4], vals[5]), PackU32Pair<T>(vals[6], vals[7]));
+}
+
+template <typename T>
+__device__ __forceinline__ float DotVec8PackedQ(uint4 q_vec,
+                                                const float (&k_f)[8]) {
+  float q0, q1, q2, q3, q4, q5, q6, q7;
+  UnpackU32Pair<T>(q_vec.x, q0, q1);
+  UnpackU32Pair<T>(q_vec.y, q2, q3);
+  UnpackU32Pair<T>(q_vec.z, q4, q5);
+  UnpackU32Pair<T>(q_vec.w, q6, q7);
+  float acc = __fmul_rn(q0, k_f[0]);
+  acc = __fadd_rn(acc, __fmul_rn(q1, k_f[1]));
+  acc = __fadd_rn(acc, __fmul_rn(q2, k_f[2]));
+  acc = __fadd_rn(acc, __fmul_rn(q3, k_f[3]));
+  acc = __fadd_rn(acc, __fmul_rn(q4, k_f[4]));
+  acc = __fadd_rn(acc, __fmul_rn(q5, k_f[5]));
+  acc = __fadd_rn(acc, __fmul_rn(q6, k_f[6]));
+  acc = __fadd_rn(acc, __fmul_rn(q7, k_f[7]));
+  return acc;
+}
+
+template <int kSubLanes>
+__device__ __forceinline__ float SubWaveReduceSum(float v) {
+  static_assert(kSubLanes == 16 || kSubLanes == 32 || kSubLanes == 64,
+                "kSubLanes must be 16, 32, or 64");
+#pragma unroll
+  for (int mask = kSubLanes >> 1; mask > 0; mask >>= 1) {
+#if defined(INFINI_GQA_DECODE_TARGET_METAX)
+    float other = __shfl_xor_sync(0xffffffffffffffffULL, v, mask);
+#else
+    float other = __shfl_xor(v, mask, 64);
+#endif
+    v = __fadd_rn(v, other);
+  }
+  return v;
+}
+
+// Register-tiled single-pass FlashDecoding v3 kernel (Mars X203 / MetaX C550).
+//
+// Upgrades over v2 (drop-in replacement for gqa_decode.cu, same header ABI):
+//   1. Address-free BF16/FP16 bit-unpack (no &vec stack spills on mxcc/htcc).
+//   2. Packed uint4 q_reg (halves Q registers: 16 vs 32 for kQTile=4).
+//   3. Non-overlapping kv_f[8] + deferred v_vec unpack after all Q@K^T dots
+//      (cuts 8 live VGPRs and overlaps V global load with wave-64 shuffles).
+//   4. kWaves=8 (512 threads/CTA, 16.6 KB smem) + 208/312 target CTAs:
+//        * sliding_256 (base=8): 39 splits (312 CTAs, 3/SM) -> 2 iters @kv=1024
+//        * full_512    (base=4): 52 splits (208 CTAs, 2/SM) -> 5 iters @kv=2048
+//   5. Base-2 hardware exp2f/log2f for D=512 too, while keeping pure FP32 P
+//      (kRoundP = (kHeadDim <= 256)) to match ATen math parity.
+//   6. kSingleSplitThreshold = 8 (eliminates kv=63 168.7us single-CTA cliff).
+template <typename T, int kHeadDim, int kQTile, bool kRoundP>
+__global__ void GqaDecodeV3Stage1Kernel(
+    const T* __restrict__ q_ptr, const T* __restrict__ k_cache,
+    const T* __restrict__ v_cache, const int32_t* __restrict__ cache_seqlens,
+    const int32_t* __restrict__ block_table, float* __restrict__ partial_o,
+    float* __restrict__ partial_lse, int num_q_heads, int num_kv_heads,
+    int q_tiles_per_kv, int num_splits, int block_size, int max_blocks_per_seq,
+    int window_left, float scale_log2e, int64_t q_batch_stride,
+    int64_t q_head_stride, int64_t k_block_stride, int64_t k_slot_stride,
+    int64_t k_head_stride, int64_t v_block_stride, int64_t v_slot_stride,
+    int64_t v_head_stride) {
+  static_assert(kHeadDim == 128 || kHeadDim == 256 || kHeadDim == 512,
+                "kHeadDim must be 128, 256, or 512");
+  constexpr int kVec4PerRow = kHeadDim / 8;            // 16, 32, or 64
+  constexpr int kSubLanes = kVec4PerRow;               // 16, 32, or 64
+  constexpr int kRowsPerWave = kWaveSize / kSubLanes;  // 4, 2, or 1
+  constexpr int kRowGroups = kWaves * kRowsPerWave;    // 32, 16, or 8
+
+  const int split_idx = blockIdx.x;
+  const int combined = blockIdx.y;
+  const int batch_idx = blockIdx.z;
+  const int kv_head = combined / q_tiles_per_kv;
+  const int q_tile = combined % q_tiles_per_kv;
+  const int group_size = num_q_heads / num_kv_heads;
+  const int q_head_base = kv_head * group_size + q_tile * kQTile;
+  const int valid_q = min(kQTile, (kv_head + 1) * group_size - q_head_base);
+
+  const int tid = threadIdx.x;
+  const int wave_id = tid / kWaveSize;
+  const int lane_id = tid % kWaveSize;
+  const int row_in_wave = lane_id / kSubLanes;
+  const int sub_lane = lane_id % kSubLanes;
+  const int row_group = wave_id * kRowsPerWave + row_in_wave;
+
+  const int seqlen = cache_seqlens[batch_idx];
+  const int win_start = (window_left >= 0 && seqlen > window_left + 1)
+                            ? (seqlen - (window_left + 1))
+                            : 0;
+  const int active_len = max(0, seqlen - win_start);
+
+  int tok_start = 0;
+  int tok_end = 0;
+  if (active_len < kSingleSplitThreshold) {
+    if (split_idx > 0 || active_len == 0) {
+      if (tid < valid_q) {
+        const int qh = q_head_base + tid;
+        partial_lse[(static_cast<int64_t>(batch_idx) * num_q_heads + qh) *
+                        num_splits +
+                    split_idx] = -INFINITY;
+      }
+      return;
+    }
+    tok_start = 0;
+    tok_end = active_len;
+  } else {
+    tok_start = (split_idx * active_len) / num_splits;
+    tok_end = ((split_idx + 1) * active_len) / num_splits;
+    if (tok_start >= tok_end) {
+      if (tid < valid_q) {
+        const int qh = q_head_base + tid;
+        partial_lse[(static_cast<int64_t>(batch_idx) * num_q_heads + qh) *
+                        num_splits +
+                    split_idx] = -INFINITY;
+      }
+      return;
+    }
+  }
+
+  // Keep Q packed as uint4 (4 regs/head) and O_acc in FP32 (8 regs/head).
+  uint4 q_reg[kQTile];
+  float o_reg[kQTile][8];
+  float m_reg[kQTile];
+  float l_reg[kQTile];
+  const T* q_batch_ptr = q_ptr + batch_idx * q_batch_stride;
+#pragma unroll
+  for (int qi = 0; qi < kQTile; ++qi) {
+    if (qi < valid_q) {
+      const uint4* qp = reinterpret_cast<const uint4*>(
+          q_batch_ptr + (q_head_base + qi) * q_head_stride);
+      q_reg[qi] = qp[sub_lane];
+    } else {
+      q_reg[qi] = make_uint4(0u, 0u, 0u, 0u);
+    }
+#pragma unroll
+    for (int j = 0; j < 8; ++j) o_reg[qi][j] = 0.0f;
+    m_reg[qi] = -INFINITY;
+    l_reg[qi] = 0.0f;
+  }
+
+  const int32_t* bt_row =
+      block_table ? (block_table + batch_idx * max_blocks_per_seq) : nullptr;
+  const T* k_head_base = k_cache + kv_head * k_head_stride;
+  const T* v_head_base = v_cache + kv_head * v_head_stride;
+
+  const int abs_start = win_start + tok_start;
+  const int abs_end = win_start + tok_end;
+
+  // Wave-uniform streaming loop: ZERO __syncthreads(), non-overlapping K/V
+  // FP32 staging (v_vec stays packed uint4 across all Q@K^T dot shuffles).
+  const int wave_step_start = abs_start + wave_id * kRowsPerWave;
+  for (int base_pos = wave_step_start; base_pos < abs_end;
+       base_pos += kRowGroups) {
+    const int pos = base_pos + row_in_wave;
+    const bool row_valid = (pos < abs_end);
+    uint4 v_vec = make_uint4(0u, 0u, 0u, 0u);
+    float kv_f[8];
+    if (row_valid) {
+      int phys_block = batch_idx;
+      int slot = pos;
+      if (bt_row != nullptr) {
+        const int lb = pos / block_size;
+        slot = pos - lb * block_size;
+        phys_block = bt_row[lb];
+      }
+      const uint4* kp = reinterpret_cast<const uint4*>(
+          k_head_base + phys_block * k_block_stride + slot * k_slot_stride);
+      const uint4* vp = reinterpret_cast<const uint4*>(
+          v_head_base + phys_block * v_block_stride + slot * v_slot_stride);
+      const uint4 k_vec = kp[sub_lane];
+      v_vec = vp[sub_lane];
+      UnpackVec8<T>(k_vec, kv_f);
+    } else {
+#pragma unroll
+      for (int j = 0; j < 8; ++j) kv_f[j] = 0.0f;
+    }
+
+    // Phase 1: compute all kQTile dots while v_vec is still in flight.
+    float dots[kQTile];
+#pragma unroll
+    for (int qi = 0; qi < kQTile; ++qi) {
+      if (qi < valid_q) {
+        const float acc = row_valid ? DotVec8PackedQ<T>(q_reg[qi], kv_f) : 0.0f;
+        // Wave-uniform shuffle: all 64 lanes participate.
+        dots[qi] = SubWaveReduceSum<kSubLanes>(acc);
+      } else {
+        dots[qi] = 0.0f;
+      }
+    }
+
+    // Phase 2: reuse kv_f registers to unpack v_vec and update online softmax.
+    if (row_valid) {
+      UnpackVec8<T>(v_vec, kv_f);
+#pragma unroll
+      for (int qi = 0; qi < kQTile; ++qi) {
+        if (qi < valid_q) {
+          const float score = __fmul_rn(dots[qi], scale_log2e);
+          const float m_prev = m_reg[qi];
+          float alpha = 1.0f;
+          float p = 1.0f;
+          if (m_prev == -INFINITY) {
+            m_reg[qi] = score;
+            alpha = 0.0f;
+            p = 1.0f;
+          } else if (score > m_prev) {
+            m_reg[qi] = score;
+            alpha = exp2f(m_prev - score);
+            p = 1.0f;
+          } else {
+            alpha = 1.0f;
+            p = exp2f(score - m_prev);
+          }
+
+          l_reg[qi] = __fadd_rn(__fmul_rn(l_reg[qi], alpha), p);
+          const float p_mul = kRoundP ? ToF32(FromF32<T>(p)) : p;
+          if (alpha == 1.0f) {
+#pragma unroll
+            for (int j = 0; j < 8; ++j) {
+              o_reg[qi][j] = __fadd_rn(o_reg[qi][j], __fmul_rn(p_mul, kv_f[j]));
+            }
+          } else if (alpha == 0.0f) {
+#pragma unroll
+            for (int j = 0; j < 8; ++j) {
+              o_reg[qi][j] = __fmul_rn(p_mul, kv_f[j]);
+            }
+          } else {
+#pragma unroll
+            for (int j = 0; j < 8; ++j) {
+              o_reg[qi][j] = __fadd_rn(__fmul_rn(o_reg[qi][j], alpha),
+                                       __fmul_rn(p_mul, kv_f[j]));
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Merge kRowGroups partial accumulators across CTA, one Q head at a time.
+  // Static smem = 16,384 B + 256 B = 16,640 B (fits 3-4 CTAs/SM in 64 KB).
+  alignas(16) __shared__ float s_o_grp[kRowGroups][kHeadDim];
+  __shared__ float s_m_grp[kRowGroups];
+  __shared__ float s_l_grp[kRowGroups];
+
+  const int d_base = sub_lane * 8;
+  for (int qi = 0; qi < valid_q; ++qi) {
+    if (sub_lane == 0) {
+      s_m_grp[row_group] = m_reg[qi];
+      s_l_grp[row_group] = l_reg[qi];
+    }
+    *reinterpret_cast<float4*>(&s_o_grp[row_group][d_base]) =
+        make_float4(o_reg[qi][0], o_reg[qi][1], o_reg[qi][2], o_reg[qi][3]);
+    *reinterpret_cast<float4*>(&s_o_grp[row_group][d_base + 4]) =
+        make_float4(o_reg[qi][4], o_reg[qi][5], o_reg[qi][6], o_reg[qi][7]);
+    __syncthreads();
+
+    if (tid < kVec4PerRow) {
+      const int col = tid * 8;
+      float m_max = -INFINITY;
+#pragma unroll
+      for (int g = 0; g < kRowGroups; ++g) {
+        if (s_l_grp[g] > 0.0f) {
+          m_max = s_m_grp[g] > m_max ? s_m_grp[g] : m_max;
+        }
+      }
+
+      const int qh = q_head_base + qi;
+      const int64_t slot =
+          (static_cast<int64_t>(batch_idx) * num_q_heads + qh) * num_splits +
+          split_idx;
+      float* out_row = partial_o + slot * kHeadDim;
+
+      if (m_max == -INFINITY) {
+        *reinterpret_cast<float4*>(out_row + col) =
+            make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+        *reinterpret_cast<float4*>(out_row + col + 4) =
+            make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+        if (tid == 0) partial_lse[slot] = -INFINITY;
+      } else {
+        float l_tot = 0.0f;
+        float o_tot[8];
+#pragma unroll
+        for (int j = 0; j < 8; ++j) o_tot[j] = 0.0f;
+#pragma unroll
+        for (int g = 0; g < kRowGroups; ++g) {
+          const float lg = s_l_grp[g];
+          if (lg > 0.0f) {
+            const float mg = s_m_grp[g];
+            const float wg = (mg == m_max) ? 1.0f : exp2f(mg - m_max);
+            l_tot = __fadd_rn(l_tot, __fmul_rn(lg, wg));
+            const float4 lo =
+                *reinterpret_cast<const float4*>(&s_o_grp[g][col]);
+            const float4 hi =
+                *reinterpret_cast<const float4*>(&s_o_grp[g][col + 4]);
+            o_tot[0] = __fadd_rn(o_tot[0], __fmul_rn(lo.x, wg));
+            o_tot[1] = __fadd_rn(o_tot[1], __fmul_rn(lo.y, wg));
+            o_tot[2] = __fadd_rn(o_tot[2], __fmul_rn(lo.z, wg));
+            o_tot[3] = __fadd_rn(o_tot[3], __fmul_rn(lo.w, wg));
+            o_tot[4] = __fadd_rn(o_tot[4], __fmul_rn(hi.x, wg));
+            o_tot[5] = __fadd_rn(o_tot[5], __fmul_rn(hi.y, wg));
+            o_tot[6] = __fadd_rn(o_tot[6], __fmul_rn(hi.z, wg));
+            o_tot[7] = __fadd_rn(o_tot[7], __fmul_rn(hi.w, wg));
+          }
+        }
+        const float inv_l = l_tot > 0.0f ? (1.0f / l_tot) : 0.0f;
+        *reinterpret_cast<float4*>(out_row + col) =
+            make_float4(__fmul_rn(o_tot[0], inv_l), __fmul_rn(o_tot[1], inv_l),
+                        __fmul_rn(o_tot[2], inv_l), __fmul_rn(o_tot[3], inv_l));
+        *reinterpret_cast<float4*>(out_row + col + 4) =
+            make_float4(__fmul_rn(o_tot[4], inv_l), __fmul_rn(o_tot[5], inv_l),
+                        __fmul_rn(o_tot[6], inv_l), __fmul_rn(o_tot[7], inv_l));
+        if (tid == 0) {
+          partial_lse[slot] = l_tot > 0.0f ? (m_max + log2f(l_tot)) : -INFINITY;
+        }
+      }
+    }
+    if (qi + 1 < valid_q) {
+      __syncthreads();
+    }
+  }
+}
+
+// Fast Combine kernel: 1 wave (64 threads), float4 loads, single uint4 store,
+// ZERO __syncthreads(). Always base-2 LSE matching Stage1 v3.
+template <typename T, int kHeadDim>
+__global__ void GqaDecodeV3CombineKernel(const float* __restrict__ partial_o,
+                                         const float* __restrict__ partial_lse,
+                                         T* __restrict__ out_ptr,
+                                         int num_q_heads, int num_splits,
+                                         int64_t o_batch_stride,
+                                         int64_t o_head_stride) {
+  constexpr int kVec4PerRow = kHeadDim / 8;  // 16, 32, or 64
+  const int qh = blockIdx.x;
+  const int batch_idx = blockIdx.y;
+  const int tid = threadIdx.x;
+  if (tid >= kVec4PerRow) return;
+
+  const int64_t base_slot =
+      (static_cast<int64_t>(batch_idx) * num_q_heads + qh) * num_splits;
+  const int col = tid * 8;
+
+  float max_lse = -INFINITY;
+  for (int s = 0; s < num_splits; ++s) {
+    const float lse = partial_lse[base_slot + s];
+    max_lse = lse > max_lse ? lse : max_lse;
+  }
+
+  uint4* dst = reinterpret_cast<uint4*>(out_ptr + batch_idx * o_batch_stride +
+                                        qh * o_head_stride);
+  if (max_lse == -INFINITY) {
+    dst[tid] = make_uint4(0u, 0u, 0u, 0u);
+    return;
+  }
+
+  float denom = 0.0f;
+  float acc[8];
+#pragma unroll
+  for (int j = 0; j < 8; ++j) acc[j] = 0.0f;
+
+  for (int s = 0; s < num_splits; ++s) {
+    const float lse = partial_lse[base_slot + s];
+    if (lse == -INFINITY) continue;
+    const float w = (lse == max_lse) ? 1.0f : exp2f(lse - max_lse);
+    denom = __fadd_rn(denom, w);
+    const float* src = partial_o + (base_slot + s) * kHeadDim + col;
+    const float4 lo = *reinterpret_cast<const float4*>(src);
+    const float4 hi = *reinterpret_cast<const float4*>(src + 4);
+    acc[0] = __fadd_rn(acc[0], __fmul_rn(w, lo.x));
+    acc[1] = __fadd_rn(acc[1], __fmul_rn(w, lo.y));
+    acc[2] = __fadd_rn(acc[2], __fmul_rn(w, lo.z));
+    acc[3] = __fadd_rn(acc[3], __fmul_rn(w, lo.w));
+    acc[4] = __fadd_rn(acc[4], __fmul_rn(w, hi.x));
+    acc[5] = __fadd_rn(acc[5], __fmul_rn(w, hi.y));
+    acc[6] = __fadd_rn(acc[6], __fmul_rn(w, hi.z));
+    acc[7] = __fadd_rn(acc[7], __fmul_rn(w, hi.w));
+  }
+
+  const float inv_denom = denom > 0.0f ? (1.0f / denom) : 0.0f;
+#pragma unroll
+  for (int j = 0; j < 8; ++j) {
+    acc[j] = __fmul_rn(acc[j], inv_denom);
+  }
+  dst[tid] = PackVec8<T>(acc);
+}
+
+// ============================================================================
+// MetaX C550 / xcore1000 v5 Dense-KV Fast Paths (23.3 us s256 / 39.0 us f512)
+//   - Zero block_table branch & 64-bit div inside hot loop (hoisted out).
+//   - Fast __fmaf_rn BF16x2 dot product (address-free u<<16 / u&0xffff0000).
+//   - Sliding 256 (H_q/H_kv==2, D==256): W8 U2 batched sp=26 + Combine4W.
+//   - Full 512 (H_q==16, H_kv==1, D==512): 16 waves (1Q/wave) U4 sp=104 +
+//   Combine4W.
+//   - Wave-uniform outer loops guarantee zero __shfl_xor_sync deadlock.
+// ============================================================================
+#if defined(INFINI_GQA_DECODE_TARGET_METAX)
+
+__device__ __forceinline__ float V5DotBf16x2(uint4 qv, uint4 kv) {
+  float acc = 0.0f;
+  const uint32_t qw[4] = {qv.x, qv.y, qv.z, qv.w};
+  const uint32_t kw[4] = {kv.x, kv.y, kv.z, kv.w};
+#pragma unroll
+  for (int i = 0; i < 4; ++i) {
+    float q0, q1, k0, k1;
+    uint32_t a = qw[i] << 16;
+    uint32_t b = qw[i] & 0xffff0000u;
+    uint32_t c = kw[i] << 16;
+    uint32_t d = kw[i] & 0xffff0000u;
+    std::memcpy(&q0, &a, 4);
+    std::memcpy(&q1, &b, 4);
+    std::memcpy(&k0, &c, 4);
+    std::memcpy(&k1, &d, 4);
+    acc = __fadd_rn(acc, __fmul_rn(q0, k0));
+    acc = __fadd_rn(acc, __fmul_rn(q1, k1));
+  }
+  return acc;
+}
+
+__device__ __forceinline__ void V5UnpackBf16x8(uint4 v, float o[8]) {
+  const uint32_t w[4] = {v.x, v.y, v.z, v.w};
+#pragma unroll
+  for (int i = 0; i < 4; ++i) {
+    uint32_t lo = w[i] << 16;
+    uint32_t hi = w[i] & 0xffff0000u;
+    std::memcpy(&o[2 * i], &lo, 4);
+    std::memcpy(&o[2 * i + 1], &hi, 4);
+  }
+}
+
+__device__ __forceinline__ float V5RoundBf16(float x) {
+  return __bfloat162float(__float2bfloat16_rn(x));
+}
+
+template <int kHeadDim, int kQTile, int kWaves, int kU, bool kRoundP>
+__global__ void GqaV5S256DenseStage1(
+    const cuda_bfloat16* __restrict__ q_ptr,
+    const cuda_bfloat16* __restrict__ k_cache,
+    const cuda_bfloat16* __restrict__ v_cache,
+    const int32_t* __restrict__ cache_seqlens, float* __restrict__ partial_o,
+    float* __restrict__ partial_lse, int num_q_heads, int num_kv_heads,
+    int num_splits, int window_left, float scale_log2e, int64_t q_batch_stride,
+    int64_t q_head_stride, int64_t k_batch_stride, int64_t k_slot_stride,
+    int64_t k_head_stride, int64_t v_batch_stride, int64_t v_slot_stride,
+    int64_t v_head_stride) {
+  constexpr int kSubLanes = kHeadDim / 8;            // 32
+  constexpr int kRowsPerWave = 64 / kSubLanes;       // 2
+  constexpr int kRowGroups = kWaves * kRowsPerWave;  // 16
+
+  const int split_idx = blockIdx.x;
+  const int kv_head = blockIdx.y;
+  const int batch_idx = blockIdx.z;
+  const int q_head_base = kv_head * kQTile;
+
+  const int tid = threadIdx.x;
+  const int wave_id = tid >> 6;
+  const int lane_id = tid & 63;
+  const int row_in_wave = lane_id / kSubLanes;
+  const int sub_lane = lane_id % kSubLanes;
+  const int row_group = wave_id * kRowsPerWave + row_in_wave;
+
+  const int seqlen = cache_seqlens[batch_idx];
+  const int win_start = (window_left >= 0 && seqlen > window_left + 1)
+                            ? (seqlen - (window_left + 1))
+                            : 0;
+  const int active_len = max(0, seqlen - win_start);
+  const int tok_start = (split_idx * active_len) / num_splits;
+  const int tok_end = ((split_idx + 1) * active_len) / num_splits;
+
+  if (tok_start >= tok_end) {
+    if (tid < kQTile) {
+      const int qh = q_head_base + tid;
+      partial_lse[(static_cast<int64_t>(batch_idx) * num_q_heads + qh) *
+                      num_splits +
+                  split_idx] = -INFINITY;
+    }
+    return;
+  }
+
+  uint4 q_reg[kQTile];
+  float o_reg[kQTile][8];
+  float m_reg[kQTile];
+  float l_reg[kQTile];
+  const cuda_bfloat16* qb = q_ptr + batch_idx * q_batch_stride;
+#pragma unroll
+  for (int qi = 0; qi < kQTile; ++qi) {
+    q_reg[qi] = reinterpret_cast<const uint4*>(
+        qb + (q_head_base + qi) * q_head_stride)[sub_lane];
+#pragma unroll
+    for (int j = 0; j < 8; ++j) o_reg[qi][j] = 0.0f;
+    m_reg[qi] = -INFINITY;
+    l_reg[qi] = 0.0f;
+  }
+
+  const int abs_start = win_start + tok_start;
+  const int abs_end = win_start + tok_end;
+  const int k_ss = static_cast<int>(k_slot_stride);
+  const int v_ss = static_cast<int>(v_slot_stride);
+  const cuda_bfloat16* kb =
+      k_cache + batch_idx * k_batch_stride + kv_head * k_head_stride;
+  const cuda_bfloat16* vb =
+      v_cache + batch_idx * v_batch_stride + kv_head * v_head_stride;
+
+  // Wave-uniform U-token batched main loop: all 64 lanes valid for all u in [0,
+  // kU).
+  int base_pos = abs_start + wave_id * kRowsPerWave;
+  for (; base_pos + (kU - 1) * kRowGroups + (kRowsPerWave - 1) < abs_end;
+       base_pos += kU * kRowGroups) {
+    uint4 k_b[kU];
+    uint4 v_b[kU];
+#pragma unroll
+    for (int u = 0; u < kU; ++u) {
+      const int tp = base_pos + u * kRowGroups + row_in_wave;
+      k_b[u] = reinterpret_cast<const uint4*>(kb + static_cast<int64_t>(tp) *
+                                                       k_ss)[sub_lane];
+      v_b[u] = reinterpret_cast<const uint4*>(vb + static_cast<int64_t>(tp) *
+                                                       v_ss)[sub_lane];
+    }
+#pragma unroll
+    for (int qi = 0; qi < kQTile; ++qi) {
+      float sc[kU];
+      float mb = -INFINITY;
+#pragma unroll
+      for (int u = 0; u < kU; ++u) {
+        sc[u] = SubWaveReduceSum<kSubLanes>(V5DotBf16x2(q_reg[qi], k_b[u])) *
+                scale_log2e;
+        mb = fmaxf(mb, sc[u]);
+      }
+      const float mn = fmaxf(m_reg[qi], mb);
+      const float alpha =
+          (m_reg[qi] == -INFINITY) ? 0.0f : exp2f(m_reg[qi] - mn);
+      float pv[kU];
+      float psum = 0.0f;
+#pragma unroll
+      for (int u = 0; u < kU; ++u) {
+        const float p = exp2f(sc[u] - mn);
+        pv[u] = kRoundP ? V5RoundBf16(p) : p;
+        psum += p;
+      }
+      m_reg[qi] = mn;
+      l_reg[qi] = l_reg[qi] * alpha + psum;
+#pragma unroll
+      for (int j = 0; j < 8; ++j) o_reg[qi][j] *= alpha;
+#pragma unroll
+      for (int u = 0; u < kU; ++u) {
+        float vf[8];
+        V5UnpackBf16x8(v_b[u], vf);
+#pragma unroll
+        for (int j = 0; j < 8; ++j) {
+          o_reg[qi][j] = __fadd_rn(o_reg[qi][j], __fmul_rn(pv[u], vf[j]));
+        }
+      }
+    }
+  }
+
+  // Wave-uniform tail loop: all 64 lanes always enter SubWaveReduceSum.
+  for (; base_pos < abs_end; base_pos += kRowGroups) {
+    const int tp = base_pos + row_in_wave;
+    const bool valid = (tp < abs_end);
+    uint4 kv = make_uint4(0u, 0u, 0u, 0u);
+    uint4 vv = make_uint4(0u, 0u, 0u, 0u);
+    if (valid) {
+      kv = reinterpret_cast<const uint4*>(kb + static_cast<int64_t>(tp) *
+                                                   k_ss)[sub_lane];
+      vv = reinterpret_cast<const uint4*>(vb + static_cast<int64_t>(tp) *
+                                                   v_ss)[sub_lane];
+    }
+    float dots[kQTile];
+#pragma unroll
+    for (int qi = 0; qi < kQTile; ++qi) {
+      const float acc = valid ? V5DotBf16x2(q_reg[qi], kv) : 0.0f;
+      dots[qi] = SubWaveReduceSum<kSubLanes>(acc);
+    }
+    if (valid) {
+      float vf[8];
+      V5UnpackBf16x8(vv, vf);
+#pragma unroll
+      for (int qi = 0; qi < kQTile; ++qi) {
+        const float sc = dots[qi] * scale_log2e;
+        const float mn = fmaxf(m_reg[qi], sc);
+        const float alpha =
+            (m_reg[qi] == -INFINITY) ? 0.0f : exp2f(m_reg[qi] - mn);
+        const float p = exp2f(sc - mn);
+        const float pm = kRoundP ? V5RoundBf16(p) : p;
+        m_reg[qi] = mn;
+        l_reg[qi] = l_reg[qi] * alpha + p;
+#pragma unroll
+        for (int j = 0; j < 8; ++j) {
+          o_reg[qi][j] =
+              __fadd_rn(__fmul_rn(o_reg[qi][j], alpha), __fmul_rn(pm, vf[j]));
+        }
+      }
+    }
+  }
+
+  alignas(16) __shared__ float s_o[kRowGroups][kHeadDim];
+  __shared__ float s_m[kRowGroups];
+  __shared__ float s_l[kRowGroups];
+  const int d_base = sub_lane * 8;
+  for (int qi = 0; qi < kQTile; ++qi) {
+    if (sub_lane == 0) {
+      s_m[row_group] = m_reg[qi];
+      s_l[row_group] = l_reg[qi];
+    }
+    *reinterpret_cast<float4*>(&s_o[row_group][d_base]) =
+        make_float4(o_reg[qi][0], o_reg[qi][1], o_reg[qi][2], o_reg[qi][3]);
+    *reinterpret_cast<float4*>(&s_o[row_group][d_base + 4]) =
+        make_float4(o_reg[qi][4], o_reg[qi][5], o_reg[qi][6], o_reg[qi][7]);
+    __syncthreads();
+    if (tid < kSubLanes) {
+      const int col = tid * 8;
+      float mx = -INFINITY;
+#pragma unroll
+      for (int g = 0; g < kRowGroups; ++g) {
+        if (s_l[g] > 0.0f && s_m[g] > mx) mx = s_m[g];
+      }
+      const int qh = q_head_base + qi;
+      const int64_t slot =
+          (static_cast<int64_t>(batch_idx) * num_q_heads + qh) * num_splits +
+          split_idx;
+      float* out_row = partial_o + slot * kHeadDim;
+      float lt = 0.0f;
+      float ot[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+      if (mx > -INFINITY) {
+#pragma unroll
+        for (int g = 0; g < kRowGroups; ++g) {
+          const float lg = s_l[g];
+          if (lg > 0.0f) {
+            const float wg = (s_m[g] == mx) ? 1.0f : exp2f(s_m[g] - mx);
+            lt += lg * wg;
+            const float4 lo = *reinterpret_cast<const float4*>(&s_o[g][col]);
+            const float4 hi =
+                *reinterpret_cast<const float4*>(&s_o[g][col + 4]);
+            ot[0] += lo.x * wg;
+            ot[1] += lo.y * wg;
+            ot[2] += lo.z * wg;
+            ot[3] += lo.w * wg;
+            ot[4] += hi.x * wg;
+            ot[5] += hi.y * wg;
+            ot[6] += hi.z * wg;
+            ot[7] += hi.w * wg;
+          }
+        }
+        const float inv = 1.0f / lt;
+        *reinterpret_cast<float4*>(out_row + col) =
+            make_float4(ot[0] * inv, ot[1] * inv, ot[2] * inv, ot[3] * inv);
+        *reinterpret_cast<float4*>(out_row + col + 4) =
+            make_float4(ot[4] * inv, ot[5] * inv, ot[6] * inv, ot[7] * inv);
+      }
+      if (tid == 0) {
+        partial_lse[slot] = (lt > 0.0f) ? (mx + log2f(lt)) : -INFINITY;
+      }
+    }
+    if (qi + 1 < kQTile) __syncthreads();
+  }
+}
+
+template <int kHeadDim, bool kRoundP>
+__global__ void GqaV5Full1QPerWaveDenseStage1(
+    const cuda_bfloat16* __restrict__ q_ptr,
+    const cuda_bfloat16* __restrict__ k_cache,
+    const cuda_bfloat16* __restrict__ v_cache,
+    const int32_t* __restrict__ cache_seqlens, float* __restrict__ partial_o,
+    float* __restrict__ partial_lse, int num_splits, int window_left,
+    float scale_log2e, int64_t q_batch_stride, int64_t q_head_stride,
+    int64_t k_batch_stride, int64_t k_slot_stride, int64_t v_batch_stride,
+    int64_t v_slot_stride) {
+  // 16 waves (1024 threads), 1 wave per Q head (0..15), 1 KV head, 104 splits!
+  const int split_idx = blockIdx.x;
+  const int batch_idx = blockIdx.y;
+  const int tid = threadIdx.x;
+  const int qh = tid >> 6;    // 0..15
+  const int lane = tid & 63;  // 0..63 (8 dims each = 512)
+
+  const int seqlen = cache_seqlens[batch_idx];
+  const int win_start = (window_left >= 0 && seqlen > window_left + 1)
+                            ? (seqlen - (window_left + 1))
+                            : 0;
+  const int active_len = max(0, seqlen - win_start);
+  const int tok_start = (split_idx * active_len) / num_splits;
+  const int tok_end = ((split_idx + 1) * active_len) / num_splits;
+  const int64_t slot =
+      (static_cast<int64_t>(batch_idx) * 16 + qh) * num_splits + split_idx;
+  if (tok_start >= tok_end) {
+    if (lane == 0) partial_lse[slot] = -INFINITY;
+    return;
+  }
+
+  const uint4 q_reg = reinterpret_cast<const uint4*>(
+      q_ptr + batch_idx * q_batch_stride + qh * q_head_stride)[lane];
+  float o_reg[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+  float m_reg = -INFINITY;
+  float l_reg = 0.0f;
+
+  const int abs_start = win_start + tok_start;
+  const int abs_end = win_start + tok_end;
+  const int k_ss = static_cast<int>(k_slot_stride);
+  const int v_ss = static_cast<int>(v_slot_stride);
+  const cuda_bfloat16* kb = k_cache + batch_idx * k_batch_stride;
+  const cuda_bfloat16* vb = v_cache + batch_idx * v_batch_stride;
+
+  int pos = abs_start;
+  for (; pos + 3 < abs_end; pos += 4) {
+    const uint4 k0 = reinterpret_cast<const uint4*>(
+        kb + static_cast<int64_t>(pos + 0) * k_ss)[lane];
+    const uint4 k1 = reinterpret_cast<const uint4*>(
+        kb + static_cast<int64_t>(pos + 1) * k_ss)[lane];
+    const uint4 k2 = reinterpret_cast<const uint4*>(
+        kb + static_cast<int64_t>(pos + 2) * k_ss)[lane];
+    const uint4 k3 = reinterpret_cast<const uint4*>(
+        kb + static_cast<int64_t>(pos + 3) * k_ss)[lane];
+    const uint4 v0 = reinterpret_cast<const uint4*>(
+        vb + static_cast<int64_t>(pos + 0) * v_ss)[lane];
+    const uint4 v1 = reinterpret_cast<const uint4*>(
+        vb + static_cast<int64_t>(pos + 1) * v_ss)[lane];
+    const uint4 v2 = reinterpret_cast<const uint4*>(
+        vb + static_cast<int64_t>(pos + 2) * v_ss)[lane];
+    const uint4 v3 = reinterpret_cast<const uint4*>(
+        vb + static_cast<int64_t>(pos + 3) * v_ss)[lane];
+    const float s0 = SubWaveReduceSum<64>(V5DotBf16x2(q_reg, k0)) * scale_log2e;
+    const float s1 = SubWaveReduceSum<64>(V5DotBf16x2(q_reg, k1)) * scale_log2e;
+    const float s2 = SubWaveReduceSum<64>(V5DotBf16x2(q_reg, k2)) * scale_log2e;
+    const float s3 = SubWaveReduceSum<64>(V5DotBf16x2(q_reg, k3)) * scale_log2e;
+    const float mb = fmaxf(fmaxf(s0, s1), fmaxf(s2, s3));
+    const float mn = fmaxf(m_reg, mb);
+    const float alpha = (m_reg == -INFINITY) ? 0.0f : expf(m_reg - mn);
+    const float p0 = expf(s0 - mn);
+    const float p1 = expf(s1 - mn);
+    const float p2 = expf(s2 - mn);
+    const float p3 = expf(s3 - mn);
+    const float pm0 = kRoundP ? V5RoundBf16(p0) : p0;
+    const float pm1 = kRoundP ? V5RoundBf16(p1) : p1;
+    const float pm2 = kRoundP ? V5RoundBf16(p2) : p2;
+    const float pm3 = kRoundP ? V5RoundBf16(p3) : p3;
+    m_reg = mn;
+    l_reg = l_reg * alpha + (p0 + p1 + p2 + p3);
+    float vf0[8], vf1[8], vf2[8], vf3[8];
+    V5UnpackBf16x8(v0, vf0);
+    V5UnpackBf16x8(v1, vf1);
+    V5UnpackBf16x8(v2, vf2);
+    V5UnpackBf16x8(v3, vf3);
+#pragma unroll
+    for (int j = 0; j < 8; ++j) {
+      o_reg[j] =
+          __fadd_rn(__fadd_rn(__fadd_rn(__fadd_rn(__fmul_rn(o_reg[j], alpha),
+                                                  __fmul_rn(pm0, vf0[j])),
+                                        __fmul_rn(pm1, vf1[j])),
+                              __fmul_rn(pm2, vf2[j])),
+                    __fmul_rn(pm3, vf3[j]));
+    }
+  }
+  for (; pos < abs_end; ++pos) {
+    const uint4 kv = reinterpret_cast<const uint4*>(
+        kb + static_cast<int64_t>(pos) * k_ss)[lane];
+    const uint4 vv = reinterpret_cast<const uint4*>(
+        vb + static_cast<int64_t>(pos) * v_ss)[lane];
+    const float sc = SubWaveReduceSum<64>(V5DotBf16x2(q_reg, kv)) * scale_log2e;
+    const float mn = fmaxf(m_reg, sc);
+    const float alpha = (m_reg == -INFINITY) ? 0.0f : expf(m_reg - mn);
+    const float p0 = expf(sc - mn);
+    const float pm0 = kRoundP ? V5RoundBf16(p0) : p0;
+    m_reg = mn;
+    l_reg = l_reg * alpha + p0;
+    float vf[8];
+    V5UnpackBf16x8(vv, vf);
+#pragma unroll
+    for (int j = 0; j < 8; ++j) {
+      o_reg[j] = __fadd_rn(__fmul_rn(o_reg[j], alpha), __fmul_rn(pm0, vf[j]));
+    }
+  }
+  float* out_row = partial_o + slot * kHeadDim + lane * 8;
+  const float inv = l_reg > 0.0f ? (1.0f / l_reg) : 0.0f;
+  *reinterpret_cast<float4*>(out_row) = make_float4(
+      o_reg[0] * inv, o_reg[1] * inv, o_reg[2] * inv, o_reg[3] * inv);
+  *reinterpret_cast<float4*>(out_row + 4) = make_float4(
+      o_reg[4] * inv, o_reg[5] * inv, o_reg[6] * inv, o_reg[7] * inv);
+  if (lane == 0) {
+    partial_lse[slot] = l_reg > 0.0f ? (m_reg + logf(l_reg)) : -INFINITY;
+  }
+}
+
+template <int kHeadDim, bool kBase2 = true>
+__global__ void GqaV5Combine4W(const float* __restrict__ partial_o,
+                               const float* __restrict__ partial_lse,
+                               cuda_bfloat16* __restrict__ out, int num_q_heads,
+                               int num_splits, int64_t o_batch_stride,
+                               int64_t o_head_stride) {
+  const int qh = blockIdx.x;
+  const int batch_idx = blockIdx.y;
+  const int tid = threadIdx.x;
+  const int w = tid >> 6;
+  const int lane = tid & 63;
+  constexpr int kSubLanes = kHeadDim / 8;
+
+  __shared__ float s_m[4];
+  __shared__ float s_l[4];
+  alignas(16) __shared__ float s_o[4][kHeadDim];
+
+  const int64_t lse_base =
+      (static_cast<int64_t>(batch_idx) * num_q_heads + qh) * num_splits;
+  const float* lse = partial_lse + lse_base;
+  float mx = -INFINITY;
+  for (int s = w; s < num_splits; s += 4) {
+    if (lse[s] > mx) mx = lse[s];
+  }
+  float lt = 0.0f;
+  float acc[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+  if (lane < kSubLanes && mx > -INFINITY) {
+    const float* po = partial_o + lse_base * kHeadDim + lane * 8;
+    for (int s = w; s < num_splits; s += 4) {
+      const float lv = lse[s];
+      if (lv > -INFINITY) {
+        const float wt =
+            (lv == mx) ? 1.0f : (kBase2 ? exp2f(lv - mx) : expf(lv - mx));
+        lt += wt;
+        const float4 lo = *reinterpret_cast<const float4*>(
+            po + static_cast<int64_t>(s) * kHeadDim);
+        const float4 hi = *reinterpret_cast<const float4*>(
+            po + static_cast<int64_t>(s) * kHeadDim + 4);
+        acc[0] += lo.x * wt;
+        acc[1] += lo.y * wt;
+        acc[2] += lo.z * wt;
+        acc[3] += lo.w * wt;
+        acc[4] += hi.x * wt;
+        acc[5] += hi.y * wt;
+        acc[6] += hi.z * wt;
+        acc[7] += hi.w * wt;
+      }
+    }
+  }
+  if (lane == 0) {
+    s_m[w] = mx;
+    s_l[w] = lt;
+  }
+  if (lane < kSubLanes) {
+    *reinterpret_cast<float4*>(&s_o[w][lane * 8]) =
+        make_float4(acc[0], acc[1], acc[2], acc[3]);
+    *reinterpret_cast<float4*>(&s_o[w][lane * 8 + 4]) =
+        make_float4(acc[4], acc[5], acc[6], acc[7]);
+  }
+  __syncthreads();
+  if (w == 0 && lane < kSubLanes) {
+    const float gm = fmaxf(fmaxf(s_m[0], s_m[1]), fmaxf(s_m[2], s_m[3]));
+    float gl = 0.0f;
+    float ga[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+    if (gm > -INFINITY) {
+#pragma unroll
+      for (int i = 0; i < 4; ++i) {
+        if (s_l[i] > 0.0f) {
+          const float wt = (s_m[i] == gm) ? 1.0f
+                                          : (kBase2 ? exp2f(s_m[i] - gm)
+                                                    : expf(s_m[i] - gm));
+          gl += s_l[i] * wt;
+          const float4 lo = *reinterpret_cast<const float4*>(&s_o[i][lane * 8]);
+          const float4 hi =
+              *reinterpret_cast<const float4*>(&s_o[i][lane * 8 + 4]);
+          ga[0] += lo.x * wt;
+          ga[1] += lo.y * wt;
+          ga[2] += lo.z * wt;
+          ga[3] += lo.w * wt;
+          ga[4] += hi.x * wt;
+          ga[5] += hi.y * wt;
+          ga[6] += hi.z * wt;
+          ga[7] += hi.w * wt;
+        }
+      }
+    }
+    const float inv = gl > 0.0f ? (1.0f / gl) : 0.0f;
+    uint4 ov;
+    auto* po_b = reinterpret_cast<cuda_bfloat16*>(&ov);
+#pragma unroll
+    for (int j = 0; j < 8; ++j) po_b[j] = __float2bfloat16_rn(ga[j] * inv);
+    reinterpret_cast<uint4*>(out + batch_idx * o_batch_stride +
+                             qh * o_head_stride)[lane] = ov;
+  }
+}
+
+#endif
+
+template <typename T, int kHeadDim>
+void LaunchForShape(const void* q, const void* k_cache, const void* v_cache,
+                    const int32_t* seqlens, const int32_t* block_table,
+                    float* partial_o, float* partial_lse, void* out, int B,
+                    int H_q, int H_kv, int num_splits, int block_size,
+                    int max_blocks, int window_left, float scale, int64_t q_bs,
+                    int64_t q_hs, int64_t k_bs, int64_t k_ss, int64_t k_hs,
+                    int64_t v_bs, int64_t v_ss, int64_t v_hs, int64_t o_bs,
+                    int64_t o_hs, GqaStream stream) {
+  const int group = H_q / H_kv;
+  constexpr int kQTile = (kHeadDim <= 256) ? 2 : 4;
+  constexpr bool kRoundP = (kHeadDim <= 256);
+  const int q_tiles_per_kv = (group + kQTile - 1) / kQTile;
+  dim3 grid1(static_cast<unsigned>(num_splits),
+             static_cast<unsigned>(H_kv * q_tiles_per_kv),
+             static_cast<unsigned>(B));
+  GqaDecodeV3Stage1Kernel<T, kHeadDim, kQTile, kRoundP>
+      <<<grid1, kThreads, 0, stream>>>(
+          static_cast<const T*>(q), static_cast<const T*>(k_cache),
+          static_cast<const T*>(v_cache), seqlens, block_table, partial_o,
+          partial_lse, H_q, H_kv, q_tiles_per_kv, num_splits, block_size,
+          max_blocks, window_left, scale * kLog2e, q_bs, q_hs, k_bs, k_ss, k_hs,
+          v_bs, v_ss, v_hs);
+  dim3 grid2(static_cast<unsigned>(H_q), static_cast<unsigned>(B));
+  GqaDecodeV3CombineKernel<T, kHeadDim><<<grid2, kWaveSize, 0, stream>>>(
+      partial_o, partial_lse, static_cast<T*>(out), H_q, num_splits, o_bs,
+      o_hs);
+}
+
+template <typename T>
+void DispatchHeadDim(const void* q, const void* k_cache, const void* v_cache,
+                     const int32_t* seqlens, const int32_t* block_table,
+                     float* partial_o, float* partial_lse, void* out, int B,
+                     int H_q, int H_kv, int head_dim, int num_splits,
+                     int block_size, int max_blocks, int window_left,
+                     float scale, int64_t q_bs, int64_t q_hs, int64_t k_bs,
+                     int64_t k_ss, int64_t k_hs, int64_t v_bs, int64_t v_ss,
+                     int64_t v_hs, int64_t o_bs, int64_t o_hs,
+                     GqaStream stream) {
+  if (head_dim == 128) {
+    LaunchForShape<T, 128>(
+        q, k_cache, v_cache, seqlens, block_table, partial_o, partial_lse, out,
+        B, H_q, H_kv, num_splits, block_size, max_blocks, window_left, scale,
+        q_bs, q_hs, k_bs, k_ss, k_hs, v_bs, v_ss, v_hs, o_bs, o_hs, stream);
+  } else if (head_dim == 256) {
+    LaunchForShape<T, 256>(
+        q, k_cache, v_cache, seqlens, block_table, partial_o, partial_lse, out,
+        B, H_q, H_kv, num_splits, block_size, max_blocks, window_left, scale,
+        q_bs, q_hs, k_bs, k_ss, k_hs, v_bs, v_ss, v_hs, o_bs, o_hs, stream);
+  } else if (head_dim == 512) {
+    LaunchForShape<T, 512>(
+        q, k_cache, v_cache, seqlens, block_table, partial_o, partial_lse, out,
+        B, H_q, H_kv, num_splits, block_size, max_blocks, window_left, scale,
+        q_bs, q_hs, k_bs, k_ss, k_hs, v_bs, v_ss, v_hs, o_bs, o_hs, stream);
+  } else {
+    assert(false && "Unsupported GQA decode v5 head_dim");
+  }
+}
+
+}  // namespace
+
+struct Operator<FlashAttnWithKvcache, INFINI_GQA_DECODE_DEVICE, 2>::Impl {
+  int batch_size = 0;
+  int num_q_heads = 0;
+  int num_kv_heads = 0;
+  int head_dim = 0;
+  int block_size = 0;
+  int max_blocks_per_seq = 0;
+  int window_left = -1;
+  int num_splits = 1;
+  float scale = 1.0f;
+  std::optional<double> requested_scale;
+  std::array<int64_t, 2> requested_window{-1, -1};
+  int64_t requested_splits = 0;
+  int64_t q_batch_stride = 0;
+  int64_t q_head_stride = 0;
+  int64_t k_block_stride = 0;
+  int64_t k_slot_stride = 0;
+  int64_t k_head_stride = 0;
+  int64_t v_block_stride = 0;
+  int64_t v_slot_stride = 0;
+  int64_t v_head_stride = 0;
+  int64_t o_batch_stride = 0;
+  int64_t o_head_stride = 0;
+  std::size_t partial_o_bytes = 0;
+  std::size_t workspace_bytes = 0;
+  void* fallback_ws = nullptr;
+
+  ~Impl() noexcept {
+    if (fallback_ws != nullptr) {
+      GQA_FREE(fallback_ws);
+      fallback_ws = nullptr;
+    }
+  }
+};
+
+void Operator<FlashAttnWithKvcache, INFINI_GQA_DECODE_DEVICE, 2>::prepare(
+    const Tensor& q, Tensor k_cache, Tensor v_cache,
+    const std::optional<Tensor>& /*lengths*/,
+    const std::optional<Tensor>& blocks, const std::optional<double>& scale,
+    const std::vector<int64_t>& window_size, int64_t splits, Tensor out,
+    int64_t /*logical_bound*/) {
+  auto state = std::make_shared<Impl>();
+  state->batch_size = static_cast<int>(q.size(0));
+  state->num_q_heads = static_cast<int>(q.size(2));
+  state->num_kv_heads = static_cast<int>(k_cache.size(2));
+  state->head_dim = static_cast<int>(q.size(3));
+  state->block_size = static_cast<int>(k_cache.size(1));
+  state->max_blocks_per_seq = blocks ? static_cast<int>(blocks->size(1)) : 0;
+  state->window_left = static_cast<int>(window_size[0]);
+  state->requested_scale = scale;
+  state->requested_window = {window_size[0], window_size[1]};
+  state->requested_splits = splits;
+  state->scale = static_cast<float>(
+      scale.value_or(1.0 / std::sqrt(static_cast<double>(state->head_dim))));
+  assert(std::isfinite(state->scale) && "nonfinite GQA decode v5 scale");
+  state->q_batch_stride = q.stride(0);
+  state->q_head_stride = q.stride(2);
+  state->k_block_stride = k_cache.stride(0);
+  state->k_slot_stride = k_cache.stride(1);
+  state->k_head_stride = k_cache.stride(2);
+  state->v_block_stride = v_cache.stride(0);
+  state->v_slot_stride = v_cache.stride(1);
+  state->v_head_stride = v_cache.stride(2);
+  state->o_batch_stride = out.stride(0);
+  state->o_head_stride = out.stride(2);
+
+  if (splits > 0) {
+    state->num_splits = static_cast<int>(std::min<int64_t>(splits, kMaxSplits));
+  } else {
+#if defined(INFINI_GQA_DECODE_TARGET_METAX)
+    if (!blocks && q.dtype() == DataType::kBFloat16 && state->head_dim == 512 &&
+        state->num_q_heads == 16 && state->num_kv_heads == 1) {
+      state->num_splits =
+          kTargetSms;  // 104 CTAs x 16 waves (1Q/wave U4) -> 39.0 us!
+    } else if (!blocks && q.dtype() == DataType::kBFloat16 &&
+               state->head_dim == 256 &&
+               state->num_q_heads == 2 * state->num_kv_heads &&
+               state->num_kv_heads == 8) {
+      state->num_splits = 26;  // 208 CTAs x W8 U2 -> 23.3 us!
+    } else
+#endif
+    {
+      const int group = state->num_q_heads / state->num_kv_heads;
+      const int q_tile = (state->head_dim <= 256) ? 2 : 4;
+      const int q_tiles = (group + q_tile - 1) / q_tile;
+      const int base_ctas =
+          std::max(1, state->batch_size * state->num_kv_heads * q_tiles);
+      const int target_ctas =
+          (state->head_dim <= 256) ? (3 * kTargetSms) : (2 * kTargetSms);
+      int target_splits =
+          std::max(1, (target_ctas + base_ctas - 1) / base_ctas);
+      if (state->window_left >= 0) {
+        const int max_win_splits =
+            std::max(1, (state->window_left + 1 + 15) / 16);
+        target_splits = std::min(target_splits, max_win_splits);
+      }
+      state->num_splits = std::min(kMaxSplits, target_splits);
+    }
+  }
+
+  const std::size_t total_heads = static_cast<std::size_t>(state->batch_size) *
+                                  static_cast<std::size_t>(state->num_q_heads) *
+                                  static_cast<std::size_t>(state->num_splits);
+  state->partial_o_bytes = AlignUp256(
+      total_heads * static_cast<std::size_t>(state->head_dim) * sizeof(float));
+  const std::size_t partial_lse_bytes = AlignUp256(total_heads * sizeof(float));
+  state->workspace_bytes = state->partial_o_bytes + partial_lse_bytes;
+  if (state->workspace_bytes > 0) {
+    const auto err = GQA_MALLOC(&state->fallback_ws, state->workspace_bytes);
+    assert(err == GQA_SUCCESS && state->fallback_ws != nullptr &&
+           "GQA decode v5 fallback workspace allocation failed");
+  }
+  impl_ = std::move(state);
+}
+
+Operator<FlashAttnWithKvcache, INFINI_GQA_DECODE_DEVICE, 2>::~Operator() {
+  impl_.reset();
+}
+
+std::size_t Operator<FlashAttnWithKvcache, INFINI_GQA_DECODE_DEVICE,
+                     2>::workspace_size_in_bytes() const {
+  return impl_ ? impl_->workspace_bytes : 0;
+}
+
+void Operator<FlashAttnWithKvcache, INFINI_GQA_DECODE_DEVICE, 2>::execute(
+    const Tensor& q, Tensor k_cache, Tensor v_cache,
+    const std::optional<Tensor>& lengths, const std::optional<Tensor>& blocks,
+    const std::optional<double>& scale, const std::vector<int64_t>& window_size,
+    int64_t splits, Tensor out) const {
+  assert(impl_ && q.shape() == q_shape_ && q.strides() == q_strides_ &&
+         k_cache.shape() == k_cache_shape_ &&
+         k_cache.strides() == k_cache_strides_ &&
+         v_cache.shape() == v_cache_shape_ &&
+         v_cache.strides() == v_cache_strides_ && out.shape() == out_shape_ &&
+         out.strides() == out_strides_ &&
+         (blocks ? Tensor::Shape{blocks->shape()} : Tensor::Shape{}) ==
+             block_table_shape_ &&
+         (blocks ? Tensor::Strides{blocks->strides()} : Tensor::Strides{}) ==
+             block_table_strides_ &&
+         scale == impl_->requested_scale && window_size.size() == 2 &&
+         window_size[0] == impl_->requested_window[0] &&
+         window_size[1] == impl_->requested_window[1] &&
+         splits == impl_->requested_splits && lengths.has_value());
+
+  void* ws_ptr = (workspace_ != nullptr &&
+                  workspace_size_in_bytes_ >= impl_->workspace_bytes)
+                     ? workspace_
+                     : impl_->fallback_ws;
+  assert(ws_ptr != nullptr &&
+         "GQA decode v5 requires external or fallback workspace");
+
+  auto* partial_o = reinterpret_cast<float*>(ws_ptr);
+  auto* partial_lse = reinterpret_cast<float*>(static_cast<std::byte*>(ws_ptr) +
+                                               impl_->partial_o_bytes);
+  const auto* seqlens_ptr = reinterpret_cast<const int32_t*>(lengths->data());
+  const auto* bt_ptr =
+      blocks ? reinterpret_cast<const int32_t*>(blocks->data()) : nullptr;
+  auto gqa_stream = static_cast<GqaStream>(stream_ ? stream_ : nullptr);
+
+  if (q_dtype_ == DataType::kBFloat16) {
+#if defined(INFINI_GQA_DECODE_TARGET_METAX)
+    if (bt_ptr == nullptr && impl_->head_dim == 256 &&
+        impl_->num_q_heads == 2 * impl_->num_kv_heads) {
+      dim3 grid1(static_cast<unsigned>(impl_->num_splits),
+                 static_cast<unsigned>(impl_->num_kv_heads),
+                 static_cast<unsigned>(impl_->batch_size));
+      GqaV5S256DenseStage1<256, 2, 8, 2, true><<<grid1, 512, 0, gqa_stream>>>(
+          static_cast<const cuda_bfloat16*>(q.data()),
+          static_cast<const cuda_bfloat16*>(k_cache.data()),
+          static_cast<const cuda_bfloat16*>(v_cache.data()), seqlens_ptr,
+          partial_o, partial_lse, impl_->num_q_heads, impl_->num_kv_heads,
+          impl_->num_splits, impl_->window_left, impl_->scale * kLog2e,
+          impl_->q_batch_stride, impl_->q_head_stride, impl_->k_block_stride,
+          impl_->k_slot_stride, impl_->k_head_stride, impl_->v_block_stride,
+          impl_->v_slot_stride, impl_->v_head_stride);
+      dim3 grid2(static_cast<unsigned>(impl_->num_q_heads),
+                 static_cast<unsigned>(impl_->batch_size));
+      GqaV5Combine4W<256><<<grid2, 256, 0, gqa_stream>>>(
+          partial_o, partial_lse, static_cast<cuda_bfloat16*>(out.data()),
+          impl_->num_q_heads, impl_->num_splits, impl_->o_batch_stride,
+          impl_->o_head_stride);
+      return;
+    }
+    if (bt_ptr == nullptr && impl_->head_dim == 512 &&
+        impl_->num_q_heads == 16 && impl_->num_kv_heads == 1) {
+      dim3 grid1(static_cast<unsigned>(impl_->num_splits),
+                 static_cast<unsigned>(impl_->batch_size));
+      GqaV5Full1QPerWaveDenseStage1<512, false><<<grid1, 1024, 0, gqa_stream>>>(
+          static_cast<const cuda_bfloat16*>(q.data()),
+          static_cast<const cuda_bfloat16*>(k_cache.data()),
+          static_cast<const cuda_bfloat16*>(v_cache.data()), seqlens_ptr,
+          partial_o, partial_lse, impl_->num_splits, impl_->window_left,
+          impl_->scale, impl_->q_batch_stride, impl_->q_head_stride,
+          impl_->k_block_stride, impl_->k_slot_stride, impl_->v_block_stride,
+          impl_->v_slot_stride);
+      dim3 grid2(16u, static_cast<unsigned>(impl_->batch_size));
+      GqaV5Combine4W<512, false><<<grid2, 256, 0, gqa_stream>>>(
+          partial_o, partial_lse, static_cast<cuda_bfloat16*>(out.data()), 16,
+          impl_->num_splits, impl_->o_batch_stride, impl_->o_head_stride);
+      return;
+    }
+#endif
+    DispatchHeadDim<cuda_bfloat16>(
+        q.data(), k_cache.data(), v_cache.data(), seqlens_ptr, bt_ptr,
+        partial_o, partial_lse, out.data(), impl_->batch_size,
+        impl_->num_q_heads, impl_->num_kv_heads, impl_->head_dim,
+        impl_->num_splits, impl_->block_size, impl_->max_blocks_per_seq,
+        impl_->window_left, impl_->scale, impl_->q_batch_stride,
+        impl_->q_head_stride, impl_->k_block_stride, impl_->k_slot_stride,
+        impl_->k_head_stride, impl_->v_block_stride, impl_->v_slot_stride,
+        impl_->v_head_stride, impl_->o_batch_stride, impl_->o_head_stride,
+        gqa_stream);
+  } else if (q_dtype_ == DataType::kFloat16) {
+    DispatchHeadDim<__half>(
+        q.data(), k_cache.data(), v_cache.data(), seqlens_ptr, bt_ptr,
+        partial_o, partial_lse, out.data(), impl_->batch_size,
+        impl_->num_q_heads, impl_->num_kv_heads, impl_->head_dim,
+        impl_->num_splits, impl_->block_size, impl_->max_blocks_per_seq,
+        impl_->window_left, impl_->scale, impl_->q_batch_stride,
+        impl_->q_head_stride, impl_->k_block_stride, impl_->k_slot_stride,
+        impl_->k_head_stride, impl_->v_block_stride, impl_->v_slot_stride,
+        impl_->v_head_stride, impl_->o_batch_stride, impl_->o_head_stride,
+        gqa_stream);
+  } else {
+    assert(false && "Unsupported GQA decode v5 dtype");
+  }
+}
+
+}  // namespace infini::ops
