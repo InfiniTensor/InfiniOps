@@ -27,9 +27,9 @@ __global__ void CopyKernel(T* __restrict__ out, const T* __restrict__ input,
   }
 }
 
-__global__ void CopyContiguousU4Kernel(uint4* __restrict__ out,
-                                       const uint4* __restrict__ input,
-                                       size_t nvec) {
+static __global__ void CopyContiguousU4Kernel(uint4* __restrict__ out,
+                                              const uint4* __restrict__ input,
+                                              size_t nvec) {
   const size_t start =
       static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   const size_t step = static_cast<size_t>(gridDim.x) * blockDim.x;
@@ -40,10 +40,11 @@ __global__ void CopyContiguousU4Kernel(uint4* __restrict__ out,
 
 // Fast 128-bit row copy when innermost dim is contiguous & 16B-aligned
 // (matches static HND decode K/V write: [H_kv, 1, D] -> strided slot).
-__global__ void CopyRowsU4Kernel(uint4* __restrict__ out,
-                                 const uint4* __restrict__ input, size_t row_u4,
-                                 size_t n_rows, ptrdiff_t out_row_u4_stride,
-                                 ptrdiff_t in_row_u4_stride) {
+static __global__ void CopyRowsU4Kernel(uint4* __restrict__ out,
+                                        const uint4* __restrict__ input,
+                                        size_t row_u4, size_t n_rows,
+                                        ptrdiff_t out_row_u4_stride,
+                                        ptrdiff_t in_row_u4_stride) {
   const size_t row = blockIdx.x;
   if (row >= n_rows) return;
   uint4* dst = out + static_cast<ptrdiff_t>(row) * out_row_u4_stride;
