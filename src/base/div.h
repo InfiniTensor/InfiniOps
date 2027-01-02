@@ -45,19 +45,6 @@ class Div : public Operator<Div> {
     rounding_mode_ = rounding_mode;
   }
 
-  /// \deprecated Use the explicit-output constructor. This constructor will
-  /// be removed in a future release.
-  [[deprecated("Use the explicit-output constructor instead.")]]
-  Div(Tensor input, const Tensor other)
-      : Div(input, other, input) {}
-
-  /// \deprecated Use the explicit-output constructor. This constructor will
-  /// be removed in a future release.
-  [[deprecated("Use the explicit-output constructor instead.")]]
-  Div(Tensor input, const Tensor other,
-      const std::optional<std::string> rounding_mode)
-      : Div(input, other, rounding_mode, input) {}
-
   Div(const Tensor input, const double other, Tensor out)
       : ndim_{out.ndim()},
         output_size_{out.numel()},
@@ -89,18 +76,6 @@ class Div : public Operator<Div> {
   virtual void operator()(const Tensor input, const Tensor other,
                           const std::optional<std::string> rounding_mode,
                           Tensor out) const = 0;
-
-  /// \deprecated Use the explicit-output overload. This overload will
-  /// be removed in a future release.
-  [[deprecated("Use `operator()(input, other, out)` instead.")]]
-  virtual void operator()(Tensor input, const Tensor other) const = 0;
-
-  /// \deprecated Use the explicit-output overload. This overload will
-  /// be removed in a future release.
-  [[deprecated("Use `operator()(input, other, out)` instead.")]]
-  virtual void operator()(
-      Tensor input, const Tensor other,
-      const std::optional<std::string> rounding_mode) const = 0;
 
   virtual void operator()(const Tensor input, const double other,
                           Tensor out) const = 0;

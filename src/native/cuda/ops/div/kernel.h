@@ -104,15 +104,6 @@ class CudaDiv : public Div {
         "CUDA Div does not support the rounding_mode overload");
   }
 
-  void operator()(Tensor, const Tensor) const override {
-    throw std::invalid_argument("CUDA Div requires an explicit output");
-  }
-
-  void operator()(Tensor, const Tensor,
-                  const std::optional<std::string>) const override {
-    throw std::invalid_argument("CUDA Div requires an explicit output");
-  }
-
   void operator()(const Tensor, double, Tensor) const override {
     throw std::invalid_argument("CUDA Div requires a tensor divisor");
   }
