@@ -7,6 +7,7 @@
 #include "base/softmax.h"
 #include "data_type.h"
 #include "native/ascend/common.h"
+#include "native/ascend/staging_.h"
 #include "native/ascend/workspace_pool_.h"
 #include "operator.h"
 
@@ -19,7 +20,8 @@ class Operator<Softmax, Device::Type::kAscend> : public Softmax {
            const std::optional<DataType> dtype, Tensor out)
       : Softmax(input, dim, dtype, out),
         in_cache_(ValidateTensor(input)),
-        out_cache_(ValidateTensor(out)) {
+        out_cache_(ValidateTensor(out)),
+        staged_cache_(ascend::MakeContiguousCache(input)) {
     assert(input_shape_ == out_shape_ &&
            "`Softmax` input and output shapes must match");
     assert(dim_ >= 0 && dim_ < static_cast<int64_t>(ndim_) &&
@@ -43,6 +45,7 @@ class Operator<Softmax, Device::Type::kAscend> : public Softmax {
 
     in_cache_.release();
     out_cache_.release();
+    staged_cache_.release();
   }
 
   void operator()(const Tensor input, const int64_t dim,
@@ -56,15 +59,23 @@ class Operator<Softmax, Device::Type::kAscend> : public Softmax {
     if (row_count_ == 0 || dim_size_ == 0) return;
 
     auto stream = static_cast<aclrtStream>(stream_);
-    auto t_in = in_cache_.get(const_cast<void*>(input.data()));
+    void* input_data = const_cast<void*>(input.data());
+    void* staged_data = nullptr;
+    aclTensor* t_in;
+    if (input.data() == out.data()) {
+      t_in = ascend::StageTensor(input, in_cache_, staged_cache_,
+                                 "ascend_softmax_stage", stream, staged_data);
+      input_data = staged_data;
+    } else {
+      t_in = in_cache_.get(input_data);
+    }
     auto t_out = out_cache_.get(out.data());
 
     if (!executor_) {
       aclnnSoftmaxGetWorkspaceSize(t_in, dim_, t_out, &ws_size_, &executor_);
       aclSetAclOpExecutorRepeatable(executor_);
     } else {
-      aclSetInputTensorAddr(executor_, 0, t_in,
-                            const_cast<void*>(input.data()));
+      aclSetInputTensorAddr(executor_, 0, t_in, input_data);
       aclSetOutputTensorAddr(executor_, 0, t_out, out.data());
     }
 
@@ -84,6 +95,8 @@ class Operator<Softmax, Device::Type::kAscend> : public Softmax {
   mutable ascend::AclTensorCache in_cache_;
 
   mutable ascend::AclTensorCache out_cache_;
+
+  mutable ascend::AclTensorCache staged_cache_;
 
   mutable aclOpExecutor* executor_ = nullptr;
 

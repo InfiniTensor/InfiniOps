@@ -5,7 +5,12 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <vector>
 
 #include "acl/acl.h"
@@ -26,16 +31,72 @@ namespace infini::ops {
 template <>
 class Operator<RotaryEmbedding, Device::Type::kAscend>
     : public RotaryEmbedding {
+  struct CosSinTable {
+    const void* source_data{nullptr};
+    int64_t max_seq_len{0};
+    int64_t head_size{0};
+    int64_t rot_dim{0};
+    bool is_neox{false};
+    DataType dtype{DataType::kFloat32};
+    void* cos_data{nullptr};
+    void* sin_data{nullptr};
+    ascend::AclTensorCache cos_cache;
+    ascend::AclTensorCache sin_cache;
+
+    ~CosSinTable() {
+      if (!ascend::IsAclRuntimeAlive()) return;
+      cos_cache.release();
+      sin_cache.release();
+      if (cos_data) {
+        ascend::CheckAcl(aclrtFree(cos_data), "RoPE cosine table release");
+      }
+      if (sin_data) {
+        ascend::CheckAcl(aclrtFree(sin_data), "RoPE sine table release");
+      }
+    }
+  };
+
+  struct TableKey {
+    const void* source_data{nullptr};
+    int64_t max_seq_len{0};
+    int64_t head_size{0};
+    int64_t rot_dim{0};
+    bool is_neox{false};
+    int dtype{0};
+
+    bool operator==(const TableKey& other) const {
+      return source_data == other.source_data &&
+             max_seq_len == other.max_seq_len && head_size == other.head_size &&
+             rot_dim == other.rot_dim && is_neox == other.is_neox &&
+             dtype == other.dtype;
+    }
+  };
+
+  struct TableKeyHash {
+    size_t operator()(const TableKey& key) const {
+      size_t hash = std::hash<const void*>{}(key.source_data);
+      const auto mix = [&hash](size_t value) {
+        hash ^= value + 0x9e3779b9U + (hash << 6) + (hash >> 2);
+      };
+      mix(std::hash<int64_t>{}(key.max_seq_len));
+      mix(std::hash<int64_t>{}(key.head_size));
+      mix(std::hash<int64_t>{}(key.rot_dim));
+      mix(std::hash<bool>{}(key.is_neox));
+      mix(std::hash<int>{}(key.dtype));
+      return hash;
+    }
+  };
+
  public:
   Operator(const Tensor positions, Tensor query, std::optional<Tensor> key,
            const Tensor cos_sin_cache, int64_t head_size, bool is_neox,
            int64_t rope_dim_offset = 0, bool inverse = false)
       : RotaryEmbedding(positions, query, key, cos_sin_cache, head_size,
                         is_neox, rope_dim_offset, inverse),
-        max_seq_len_(static_cast<int64_t>(cos_sin_cache.size(0))),
         element_size_(cos_sin_cache.element_size()),
         has_key_(key.has_value()),
-        rotary_mode_(is_neox ? 0 : 1) {
+        rotary_mode_(is_neox ? 0 : 1),
+        table_(GetTable(cos_sin_cache, head_size_, rot_dim_, is_neox_)) {
     assert(rope_dim_offset_ == 0 && !inverse_ && rot_dim_ <= head_size_ &&
            (!is_neox_ || rot_dim_ == head_size_) &&
            "Ascend `RotaryEmbedding` supports full-dimension forward "
@@ -49,29 +110,14 @@ class Operator<RotaryEmbedding, Device::Type::kAscend>
     const auto num_tokens = static_cast<int64_t>(num_tokens_);
     const auto head_dim = head_size_;
     const auto acl_dtype = ascend::ToAclDtype(query.dtype());
-    const auto table_bytes =
-        static_cast<size_t>(max_seq_len_ * head_dim) * element_size_;
-    auto ret =
-        aclrtMalloc(&cos_table_data_, table_bytes, ACL_MEM_MALLOC_NORMAL_ONLY);
-    ascend::CheckAcl(ret, "RoPE cosine table allocation");
-    ret =
-        aclrtMalloc(&sin_table_data_, table_bytes, ACL_MEM_MALLOC_NORMAL_ONLY);
-    ascend::CheckAcl(ret, "RoPE sine table allocation");
-
-    UploadCosSinCache(cos_sin_cache);
-    cos_sin_cache_data_ = cos_sin_cache.data();
-
     const auto gathered_bytes =
         static_cast<size_t>(num_tokens * head_dim) * element_size_;
-    ret = aclrtMalloc(&cos_data_, gathered_bytes, ACL_MEM_MALLOC_NORMAL_ONLY);
+    auto ret =
+        aclrtMalloc(&cos_data_, gathered_bytes, ACL_MEM_MALLOC_NORMAL_ONLY);
     ascend::CheckAcl(ret, "RoPE gathered cosine allocation");
     ret = aclrtMalloc(&sin_data_, gathered_bytes, ACL_MEM_MALLOC_NORMAL_ONLY);
     ascend::CheckAcl(ret, "RoPE gathered sine allocation");
 
-    cos_table_cache_ = ascend::AclTensorCache({max_seq_len_, head_dim},
-                                              acl_dtype, cos_table_data_);
-    sin_table_cache_ = ascend::AclTensorCache({max_seq_len_, head_dim},
-                                              acl_dtype, sin_table_data_);
     positions_cache_ = ascend::AclTensorCache(
         {num_tokens}, ACL_INT64, const_cast<void*>(positions.data()));
     cos_out_cache_ =
@@ -101,8 +147,6 @@ class Operator<RotaryEmbedding, Device::Type::kAscend>
   ~Operator() {
     if (!ascend::IsAclRuntimeAlive()) return;
 
-    cos_table_cache_.release();
-    sin_table_cache_.release();
     positions_cache_.release();
     cos_out_cache_.release();
     sin_out_cache_.release();
@@ -114,10 +158,6 @@ class Operator<RotaryEmbedding, Device::Type::kAscend>
         chunk.output.release();
       }
     }
-    if (cos_table_data_)
-      ascend::CheckAcl(aclrtFree(cos_table_data_), "RoPE cosine table release");
-    if (sin_table_data_)
-      ascend::CheckAcl(aclrtFree(sin_table_data_), "RoPE sine table release");
     if (cos_data_)
       ascend::CheckAcl(aclrtFree(cos_data_), "RoPE gathered cosine release");
     if (sin_data_)
@@ -138,13 +178,14 @@ class Operator<RotaryEmbedding, Device::Type::kAscend>
            "Ascend `RotaryEmbedding` key presence changed after planning");
     auto stream = static_cast<aclrtStream>(stream_);
 
-    if (cos_sin_cache.data() != cos_sin_cache_data_) {
-      UploadCosSinCache(cos_sin_cache);
-      cos_sin_cache_data_ = cos_sin_cache.data();
+    if (cos_sin_cache.data() != table_->source_data ||
+        table_->head_size != head_size_ || table_->rot_dim != rot_dim_ ||
+        table_->is_neox != is_neox_) {
+      table_ = GetTable(cos_sin_cache, head_size_, rot_dim_, is_neox_);
     }
 
-    auto t_cos_table = cos_table_cache_.get(cos_table_data_);
-    auto t_sin_table = sin_table_cache_.get(sin_table_data_);
+    auto t_cos_table = table_->cos_cache.get(table_->cos_data);
+    auto t_sin_table = table_->sin_cache.get(table_->sin_data);
     auto t_positions =
         positions_cache_.get(const_cast<void*>(positions.data()));
     auto t_cos_out = cos_out_cache_.get(cos_data_);
@@ -158,6 +199,9 @@ class Operator<RotaryEmbedding, Device::Type::kAscend>
       ascend::CheckAcl(aclSetAclOpExecutorRepeatable(cos_index_executor_),
                        "RoPE repeatable cosine gather executor");
     } else {
+      ascend::CheckAcl(aclSetInputTensorAddr(cos_index_executor_, 0,
+                                             t_cos_table, table_->cos_data),
+                       "RoPE cosine table address");
       ascend::CheckAcl(
           aclSetInputTensorAddr(cos_index_executor_, 1, t_positions,
                                 const_cast<void*>(positions.data())),
@@ -172,6 +216,9 @@ class Operator<RotaryEmbedding, Device::Type::kAscend>
       ascend::CheckAcl(aclSetAclOpExecutorRepeatable(sin_index_executor_),
                        "RoPE repeatable sine gather executor");
     } else {
+      ascend::CheckAcl(aclSetInputTensorAddr(sin_index_executor_, 0,
+                                             t_sin_table, table_->sin_data),
+                       "RoPE sine table address");
       ascend::CheckAcl(
           aclSetInputTensorAddr(sin_index_executor_, 1, t_positions,
                                 const_cast<void*>(positions.data())),
@@ -291,53 +338,130 @@ class Operator<RotaryEmbedding, Device::Type::kAscend>
     ascend::CheckAcl(ret, "aclnnInplaceCopy RoPE");
   }
 
-  void UploadCosSinCache(const Tensor cos_sin_cache) const {
-    const auto half_dim = rot_dim_ / 2;
-    const auto packed_bytes =
-        static_cast<size_t>(max_seq_len_ * rot_dim_) * element_size_;
+  static std::shared_ptr<CosSinTable> GetTable(const Tensor& cos_sin_cache,
+                                               int64_t head_size,
+                                               int64_t rot_dim, bool is_neox) {
+    const TableKey key{cos_sin_cache.data(),
+                       static_cast<int64_t>(cos_sin_cache.size(0)),
+                       head_size,
+                       rot_dim,
+                       is_neox,
+                       static_cast<int>(cos_sin_cache.dtype())};
+    static std::mutex mutex;
+    static std::unordered_map<TableKey, std::weak_ptr<CosSinTable>,
+                              TableKeyHash>
+        tables;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      const auto it = tables.find(key);
+      if (it != tables.end()) {
+        if (auto table = it->second.lock()) return table;
+      }
+    }
+    auto table = MakeTable(cos_sin_cache, head_size, rot_dim, is_neox);
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      tables[key] = table;
+    }
+    return table;
+  }
+
+  static std::shared_ptr<CosSinTable> MakeTable(const Tensor& cos_sin_cache,
+                                                int64_t head_size,
+                                                int64_t rot_dim, bool is_neox) {
+    auto table = std::make_shared<CosSinTable>();
+    table->source_data = cos_sin_cache.data();
+    table->max_seq_len = static_cast<int64_t>(cos_sin_cache.size(0));
+    table->head_size = head_size;
+    table->rot_dim = rot_dim;
+    table->is_neox = is_neox;
+    table->dtype = cos_sin_cache.dtype();
+
+    const auto element_size = cos_sin_cache.element_size();
     const auto table_bytes =
-        static_cast<size_t>(max_seq_len_ * head_size_) * element_size_;
+        static_cast<size_t>(table->max_seq_len * head_size) * element_size;
+    auto ret =
+        aclrtMalloc(&table->cos_data, table_bytes, ACL_MEM_MALLOC_NORMAL_ONLY);
+    if (ret != ACL_SUCCESS || table->cos_data == nullptr) {
+      std::fprintf(stderr, "%s:%d (%s): RoPE cosine table allocation failed.\n",
+                   __FILE__, __LINE__, __func__);
+      assert(false && "RoPE cosine table allocation failed");
+      std::abort();
+    }
+    ret =
+        aclrtMalloc(&table->sin_data, table_bytes, ACL_MEM_MALLOC_NORMAL_ONLY);
+    if (ret != ACL_SUCCESS || table->sin_data == nullptr) {
+      std::fprintf(stderr, "%s:%d (%s): RoPE sine table allocation failed.\n",
+                   __FILE__, __LINE__, __func__);
+      assert(false && "RoPE sine table allocation failed");
+      std::abort();
+    }
+
+    const auto half_dim = rot_dim / 2;
+    const auto packed_bytes =
+        static_cast<size_t>(table->max_seq_len * rot_dim) * element_size;
     std::vector<uint8_t> packed(packed_bytes);
     std::vector<uint8_t> cosine(table_bytes);
     std::vector<uint8_t> sine(table_bytes);
 
-    auto ret = aclrtMemcpy(packed.data(), packed_bytes, cos_sin_cache.data(),
-                           packed_bytes, ACL_MEMCPY_DEVICE_TO_HOST);
-    ascend::CheckAcl(ret, "RoPE cos/sin cache download");
-    for (int64_t position = 0; position < max_seq_len_; ++position) {
-      for (int64_t index = 0; index < head_size_; ++index) {
-        const auto destination_index = position * head_size_ + index;
-        WriteOne(cosine.data() + destination_index * element_size_);
+    ret = aclrtMemcpy(packed.data(), packed_bytes, cos_sin_cache.data(),
+                      packed_bytes, ACL_MEMCPY_DEVICE_TO_HOST);
+    if (ret != ACL_SUCCESS) {
+      std::fprintf(stderr, "%s:%d (%s): RoPE cos/sin cache download failed.\n",
+                   __FILE__, __LINE__, __func__);
+      assert(false && "RoPE cos/sin cache download failed");
+      std::abort();
+    }
+    for (int64_t position = 0; position < table->max_seq_len; ++position) {
+      for (int64_t index = 0; index < head_size; ++index) {
+        const auto destination_index = position * head_size + index;
+        WriteOne(cosine.data() + destination_index * element_size,
+                 table->dtype);
       }
-      for (int64_t index = 0; index < rot_dim_; ++index) {
-        const auto source_index = is_neox_ ? index % half_dim : index / 2;
+      for (int64_t index = 0; index < rot_dim; ++index) {
+        const auto source_index = is_neox ? index % half_dim : index / 2;
         const auto cos_source =
-            packed.data() +
-            (position * rot_dim_ + source_index) * element_size_;
+            packed.data() + (position * rot_dim + source_index) * element_size;
         const auto sin_source =
             packed.data() +
-            (position * rot_dim_ + half_dim + source_index) * element_size_;
-        const auto destination_index = position * head_size_ + index;
-        std::memcpy(cosine.data() + destination_index * element_size_,
-                    cos_source, element_size_);
-        std::memcpy(sine.data() + destination_index * element_size_, sin_source,
-                    element_size_);
+            (position * rot_dim + half_dim + source_index) * element_size;
+        const auto destination_index = position * head_size + index;
+        std::memcpy(cosine.data() + destination_index * element_size,
+                    cos_source, element_size);
+        std::memcpy(sine.data() + destination_index * element_size, sin_source,
+                    element_size);
       }
     }
 
-    ret = aclrtMemcpy(cos_table_data_, table_bytes, cosine.data(), table_bytes,
+    ret = aclrtMemcpy(table->cos_data, table_bytes, cosine.data(), table_bytes,
                       ACL_MEMCPY_HOST_TO_DEVICE);
-    ascend::CheckAcl(ret, "RoPE cosine table upload");
-    ret = aclrtMemcpy(sin_table_data_, table_bytes, sine.data(), table_bytes,
+    if (ret != ACL_SUCCESS) {
+      std::fprintf(stderr, "%s:%d (%s): RoPE cosine table upload failed.\n",
+                   __FILE__, __LINE__, __func__);
+      assert(false && "RoPE cosine table upload failed");
+      std::abort();
+    }
+    ret = aclrtMemcpy(table->sin_data, table_bytes, sine.data(), table_bytes,
                       ACL_MEMCPY_HOST_TO_DEVICE);
-    ascend::CheckAcl(ret, "RoPE sine table upload");
+    if (ret != ACL_SUCCESS) {
+      std::fprintf(stderr, "%s:%d (%s): RoPE sine table upload failed.\n",
+                   __FILE__, __LINE__, __func__);
+      assert(false && "RoPE sine table upload failed");
+      std::abort();
+    }
+    const auto acl_dtype = ascend::ToAclDtype(table->dtype);
+    table->cos_cache = ascend::AclTensorCache({table->max_seq_len, head_size},
+                                              acl_dtype, table->cos_data);
+    table->sin_cache = ascend::AclTensorCache({table->max_seq_len, head_size},
+                                              acl_dtype, table->sin_data);
+    return table;
   }
 
-  void WriteOne(uint8_t* destination) const {
-    if (query_type_ == DataType::kFloat16) {
+  static void WriteOne(uint8_t* destination, DataType dtype) {
+    if (dtype == DataType::kFloat16) {
       const uint16_t one = 0x3c00;
       std::memcpy(destination, &one, sizeof(one));
-    } else if (query_type_ == DataType::kBFloat16) {
+    } else if (dtype == DataType::kBFloat16) {
       const uint16_t one = 0x3f80;
       std::memcpy(destination, &one, sizeof(one));
     } else {
@@ -346,21 +470,16 @@ class Operator<RotaryEmbedding, Device::Type::kAscend>
     }
   }
 
-  int64_t max_seq_len_{0};
   size_t element_size_{0};
   bool has_key_{false};
   int64_t rotary_mode_{0};
   size_t query_bytes_{0};
   size_t key_bytes_{0};
-  mutable const void* cos_sin_cache_data_{nullptr};
-  void* cos_table_data_{nullptr};
-  void* sin_table_data_{nullptr};
+  mutable std::shared_ptr<CosSinTable> table_;
   void* cos_data_{nullptr};
   void* sin_data_{nullptr};
   void* query_out_data_{nullptr};
   void* key_out_data_{nullptr};
-  mutable ascend::AclTensorCache cos_table_cache_;
-  mutable ascend::AclTensorCache sin_table_cache_;
   mutable ascend::AclTensorCache positions_cache_;
   mutable ascend::AclTensorCache cos_out_cache_;
   mutable ascend::AclTensorCache sin_out_cache_;
