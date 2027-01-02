@@ -17,23 +17,33 @@ void ApplyRotaryEmbedding(at::Tensor data, const at::Tensor& positions,
   auto data_view = data.as_strided({num_tokens, num_heads, head_size},
                                    {token_stride, head_stride, 1});
   auto cache = cos_sin_cache.index_select(0, positions.reshape({-1}));
-  auto cos = cache.slice(1, 0, embed_dim).unsqueeze(1).to(at::kFloat);
-  auto sin = cache.slice(1, embed_dim, rot_dim).unsqueeze(1).to(at::kFloat);
+  const auto compute_dtype = data_view.scalar_type();
+  auto cos_half = cache.slice(1, 0, embed_dim).unsqueeze(1).to(compute_dtype);
+  auto sin_half =
+      cache.slice(1, embed_dim, rot_dim).unsqueeze(1).to(compute_dtype);
   if (inverse) {
-    sin = -sin;
+    sin_half = -sin_half;
   }
 
   auto rotary = data_view.slice(2, rope_dim_offset, rope_dim_offset + rot_dim);
   if (is_neox) {
-    auto x = rotary.slice(2, 0, embed_dim).to(at::kFloat).clone();
-    auto y = rotary.slice(2, embed_dim, rot_dim).to(at::kFloat).clone();
-    rotary.slice(2, 0, embed_dim).copy_(x * cos - y * sin);
-    rotary.slice(2, embed_dim, rot_dim).copy_(y * cos + x * sin);
+    // Match HF apply_rotary_pos_emb stage-by-stage in the model dtype:
+    //   emb = cat((freqs, freqs), -1)
+    //   out = (x * cos) + (rotate_half(x) * sin)
+    // Each product rounds to bf16/fp16 before the final add.
+    auto x = rotary.slice(2, 0, embed_dim);
+    auto y = rotary.slice(2, embed_dim, rot_dim);
+    auto out_x = (x * cos_half) - (y * sin_half);
+    auto out_y = (y * cos_half) + (x * sin_half);
+    rotary.slice(2, 0, embed_dim).copy_(out_x);
+    rotary.slice(2, embed_dim, rot_dim).copy_(out_y);
   } else {
-    auto x = rotary.slice(2, 0, rot_dim, 2).to(at::kFloat).clone();
-    auto y = rotary.slice(2, 1, rot_dim, 2).to(at::kFloat).clone();
-    rotary.slice(2, 0, rot_dim, 2).copy_(x * cos - y * sin);
-    rotary.slice(2, 1, rot_dim, 2).copy_(y * cos + x * sin);
+    auto x = rotary.slice(2, 0, rot_dim, 2);
+    auto y = rotary.slice(2, 1, rot_dim, 2);
+    auto out_x = (x * cos_half) - (y * sin_half);
+    auto out_y = (y * cos_half) + (x * sin_half);
+    rotary.slice(2, 0, rot_dim, 2).copy_(out_x);
+    rotary.slice(2, 1, rot_dim, 2).copy_(out_y);
   }
 }
 

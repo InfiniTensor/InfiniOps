@@ -75,6 +75,12 @@ struct C10<Device::Type::kAscend> {
       return default_stream;
     }
     const auto current_stream = c10_npu::getCurrentNPUStream(device);
+#if defined(INFINI_OPS_TORCH_NPU_NO_EXTERNAL_STREAM)
+    // torch_npu lacks getStreamFromExternal: keep ATen on Torch's current
+    // stream. TorchStreamGuard synchronizes InfiniRT's ACL stream before the
+    // ATen call and drains Torch's stream after it.
+    return current_stream;
+#else
     if (stream == current_stream.stream(false)) {
       // Legacy SDKs have no public ownership query. Compare identities only
       // for the current stream, keeping an already external stream guarded.
@@ -90,6 +96,7 @@ struct C10<Device::Type::kAscend> {
                 "importing torch_npu");
     return c10_npu::getStreamFromExternal(reinterpret_cast<aclrtStream>(stream),
                                           device);
+#endif
   }
 };
 
