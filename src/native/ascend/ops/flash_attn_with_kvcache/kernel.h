@@ -6,12 +6,15 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
 #include <optional>
-#include <stdexcept>
 #include <vector>
 
 #include "acl/acl.h"
 #include "aclnn/aclnn_base.h"
+#include "aclnnop/aclnn_fused_infer_attention_score_v4.h"
 #include "aclnnop/aclnn_incre_flash_attention_v4.h"
 #include "base/flash_attn_with_kvcache.h"
 #include "capture_handle.h"
@@ -86,8 +89,8 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                              num_splits, return_softmax_lse, out, softmax_lse) {
     Initialize(q, k_cache, v_cache, k, v, rotary_cos, rotary_sin,
                cache_batch_idx, cache_leftpad, block_table, alibi_slopes,
-               window_size, softcap, num_splits, return_softmax_lse, out,
-               softmax_lse);
+               causal, window_size, softcap, num_splits, return_softmax_lse,
+               out, softmax_lse);
   }
 
   Operator(const Tensor q, Tensor k_cache, Tensor v_cache,
@@ -111,8 +114,8 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                              num_splits, return_softmax_lse, out, softmax_lse) {
     Initialize(q, k_cache, v_cache, k, v, rotary_cos, rotary_sin,
                cache_batch_idx, cache_leftpad, block_table, alibi_slopes,
-               window_size, softcap, num_splits, return_softmax_lse, out,
-               softmax_lse);
+               causal, window_size, softcap, num_splits, return_softmax_lse,
+               out, softmax_lse);
 #ifdef INFINIOPS_ASCEND_CUSTOM_PAGED_ATTENTION
     const auto custom_q = paged_ ? SqueezeSequenceView(q) : q;
     const auto custom_out = paged_ ? SqueezeSequenceView(out) : out;
@@ -124,7 +127,8 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
       kernel_ = Kernel::kPaged;
     }
 #endif
-    if (kernel_ == Kernel::kVendor && cache_seqlens) {
+    if ((kernel_ == Kernel::kVendor || kernel_ == Kernel::kFiaVendor) &&
+        cache_seqlens) {
       vendor_lengths_.emplace(*cache_seqlens);
     }
   }
@@ -223,31 +227,49 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
                   const std::optional<Tensor>& cache_batch_idx,
                   const std::optional<Tensor>& cache_leftpad,
                   const std::optional<Tensor>& block_table,
-                  const std::optional<Tensor>& alibi_slopes,
+                  const std::optional<Tensor>& alibi_slopes, bool causal,
                   const std::vector<int64_t>& window_size, double softcap,
                   int64_t num_splits, bool return_softmax_lse, const Tensor out,
                   const std::optional<Tensor>& softmax_lse) {
     assert(q.size(1) == 1 &&
            "Ascend `FlashAttnWithKvcache` supports single-token decode");
-    assert(q.IsContiguous() && k_cache.IsContiguous() &&
-           v_cache.IsContiguous() && out.IsContiguous() &&
-           "Ascend `FlashAttnWithKvcache` requires contiguous tensors");
     assert(!k.has_value() && !v.has_value() && !rotary_cos.has_value() &&
            !rotary_sin.has_value() && !cache_batch_idx.has_value() &&
            !cache_leftpad.has_value() && !alibi_slopes.has_value() &&
            "Ascend `FlashAttnWithKvcache` does not support optional cache "
            "updates, rotary inputs, cache remapping, left padding, or ALiBi");
-    assert(window_size == std::vector<int64_t>({-1, -1}) && softcap == 0.0 &&
-           num_splits == 0 && !return_softmax_lse && !softmax_lse.has_value() &&
-           "Ascend `FlashAttnWithKvcache` does not support windowing, "
-           "softcap, split execution, or softmax LSE output");
+    assert(window_size.size() == 2 && window_size[0] >= -1 &&
+           window_size[1] >= -1 && softcap == 0.0 && num_splits == 0 &&
+           !return_softmax_lse && !softmax_lse.has_value() &&
+           "Ascend `FlashAttnWithKvcache` received unsupported options");
 
     paged_ = block_table.has_value();
+    causal_ = causal;
+    window_size_ = window_size;
+    if (!paged_ && (causal || window_size != std::vector<int64_t>({-1, -1}))) {
+      use_fia_vendor_ = true;
+      kernel_ = Kernel::kFiaVendor;
+      const auto max_token_count =
+          static_cast<int64_t>(std::numeric_limits<int32_t>::max());
+      pre_tokens_ = max_token_count;
+      next_tokens_ = max_token_count;
+      sparse_mode_ = 0;
+      if (causal || window_size != std::vector<int64_t>({-1, -1})) {
+        sparse_mode_ = window_size == std::vector<int64_t>({-1, -1}) ? 3 : 4;
+        if (window_size[0] >= 0) pre_tokens_ = window_size[0];
+        if (window_size[1] >= 0) next_tokens_ = window_size[1];
+      }
+    }
     auto q_view = paged_ ? BshView(q) : q;
     auto out_view = paged_ ? BshView(out) : out;
     query_cache_ = ascend::AclTensorCache(q_view);
     out_cache_ = ascend::AclTensorCache(out_view);
-    if (paged_) block_table_cache_ = ascend::AclTensorCache(*block_table);
+    if (paged_) {
+      block_table_cache_ = ascend::AclTensorCache(*block_table);
+    } else {
+      dense_key_cache_ = ascend::AclTensorCache(k_cache);
+      dense_value_cache_ = ascend::AclTensorCache(v_cache);
+    }
     seq_i32_host_.resize(batch_size_);
     seq_i64_host_.resize(batch_size_);
 #ifdef INFINIOPS_ASCEND_CUSTOM_PAGED_ATTENTION
@@ -296,8 +318,144 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
       }
       lengths = host_lengths_.get();
     }
+    if (kernel_ == Kernel::kFiaVendor) {
+      RunFiaVendor(q, k_cache, v_cache, cache_seqlens, scalar_cache_seqlens,
+                   softmax_scale, out, lengths, capture, nullptr);
+      return;
+    }
     RunVendor(q, k_cache, v_cache, cache_seqlens, scalar_cache_seqlens,
               block_table, softmax_scale, out, lengths, capture, nullptr);
+  }
+
+  void RunFiaVendor(const Tensor q, const Tensor k_cache, const Tensor v_cache,
+                    const std::optional<Tensor> cache_seqlens,
+                    const std::optional<int64_t> scalar_cache_seqlens,
+                    const std::optional<double> softmax_scale, Tensor out,
+                    const int32_t* lengths, const CaptureHandle* capture,
+                    AscendRuntime::GraphTaskGroup group) const {
+    const bool recording_group = capture && lengths;
+    auto stream = static_cast<aclrtStream>(stream_);
+    if (lengths) {
+      std::copy_n(lengths, batch_size_, seq_i64_host_.begin());
+    } else if (scalar_cache_seqlens.has_value()) {
+      std::fill(seq_i64_host_.begin(), seq_i64_host_.end(),
+                *scalar_cache_seqlens);
+    } else if (cache_seqlens.has_value()) {
+      auto bytes = seq_i32_host_.size() * sizeof(seq_i32_host_[0]);
+      auto ret =
+          aclrtMemcpyAsync(seq_i32_host_.data(), bytes, cache_seqlens->data(),
+                           bytes, ACL_MEMCPY_DEVICE_TO_HOST, stream);
+      assert(ret == ACL_SUCCESS &&
+             "Ascend `FlashAttnWithKvcache` failed to copy sequence lengths");
+      ret = aclrtSynchronizeStream(stream);
+      assert(ret == ACL_SUCCESS &&
+             "Ascend `FlashAttnWithKvcache` failed to synchronize lengths");
+      std::transform(
+          seq_i32_host_.begin(), seq_i32_host_.end(), seq_i64_host_.begin(),
+          [](int32_t length) { return static_cast<int64_t>(length); });
+    } else {
+      std::fprintf(stderr,
+                   "%s:%d (%s): Ascend `FlashAttnWithKvcache` requires "
+                   "sequence lengths.\n",
+                   __FILE__, __LINE__, __func__);
+      assert(false &&
+             "Ascend `FlashAttnWithKvcache` requires sequence lengths");
+      std::abort();
+    }
+
+    const auto max_cache_length = static_cast<int64_t>(k_cache.size(1));
+    assert(std::all_of(seq_i64_host_.begin(), seq_i64_host_.end(),
+                       [&](int64_t length) {
+                         return length >= 0 && length <= max_cache_length;
+                       }) &&
+           "Ascend `FlashAttnWithKvcache` received invalid sequence lengths");
+
+    auto actual_seq_lengths =
+        aclCreateIntArray(seq_i64_host_.data(), seq_i64_host_.size());
+    std::vector<int64_t> q_lengths_i64(batch_size_);
+    for (size_t i = 0; i < batch_size_; ++i) {
+      q_lengths_i64[i] = static_cast<int64_t>(i + 1);
+    }
+    auto actual_seq_lengths_q =
+        aclCreateIntArray(q_lengths_i64.data(), q_lengths_i64.size());
+
+    auto t_query = query_cache_.get(const_cast<void*>(q.data()));
+    auto t_key = dense_key_cache_.get(const_cast<void*>(k_cache.data()));
+    auto t_value = dense_value_cache_.get(const_cast<void*>(v_cache.data()));
+    auto t_out = out_cache_.get(out.data());
+    const aclTensor* key_tensors[] = {t_key};
+    const aclTensor* value_tensors[] = {t_value};
+    auto key_list = aclCreateTensorList(key_tensors, 1);
+    auto value_list = aclCreateTensorList(value_tensors, 1);
+    assert(key_list && value_list &&
+           "Ascend `FlashAttnWithKvcache` failed to create tensor lists");
+
+    auto scale = softmax_scale.value_or(
+        1.0 / std::sqrt(static_cast<double>(head_size_)));
+    auto num_heads = static_cast<int64_t>(q.size(2));
+    auto num_kv_heads = static_cast<int64_t>(k_cache.size(2));
+    uint64_t workspace_size = 0;
+    aclOpExecutor* executor = nullptr;
+    auto ret = aclnnFusedInferAttentionScoreV4GetWorkspaceSize(
+        t_query, key_list, value_list, nullptr, nullptr, actual_seq_lengths_q,
+        actual_seq_lengths, nullptr, nullptr, nullptr, nullptr, nullptr,
+        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+        nullptr, num_heads, scale, pre_tokens_, next_tokens_,
+        bsnd_layout_.data(), num_kv_heads, sparse_mode_, 0, 0, 0, false, 0, 0,
+        0, t_out, nullptr, &workspace_size, &executor);
+    auto destroy_args = [&] {
+      aclDestroyTensorList(key_list);
+      aclDestroyTensorList(value_list);
+      if (actual_seq_lengths) aclDestroyIntArray(actual_seq_lengths);
+      if (actual_seq_lengths_q) aclDestroyIntArray(actual_seq_lengths_q);
+    };
+    if (ret != ACL_SUCCESS) {
+      destroy_args();
+      std::fprintf(stderr,
+                   "%s:%d (%s): Ascend attention workspace query failed: %d.\n",
+                   __FILE__, __LINE__, __func__, static_cast<int>(ret));
+      assert(false && "Ascend attention workspace query failed");
+      std::abort();
+    }
+
+    // The static decode graph replays across growing cache lengths. Keep one
+    // generous workspace arena so task-group updates never allocate during
+    // replay and always satisfy the re-tiled executor.
+    constexpr uint64_t kMinFiaWorkspaceBytes = uint64_t{128} << 20;
+    auto& arena = ascend::GetWorkspacePool().Ensure(
+        stream, std::max<uint64_t>(workspace_size, kMinFiaWorkspaceBytes),
+        "fia_decode_workspace");
+    aclError status = ACL_SUCCESS;
+    if (group) status = AscendRuntime::GraphTaskUpdateBegin(stream, group);
+    if (recording_group) status = AscendRuntime::GraphTaskGroupBegin(stream);
+    if (status == ACL_SUCCESS) {
+      ret = aclnnFusedInferAttentionScoreV4(arena.buf, workspace_size, executor,
+                                            stream);
+      if (group) status = AscendRuntime::GraphTaskUpdateEnd(stream);
+      if (recording_group)
+        status = AscendRuntime::GraphTaskGroupEnd(stream, &group);
+    }
+    destroy_args();
+    if (status != ACL_SUCCESS || ret != ACL_SUCCESS) {
+      const auto err = status != ACL_SUCCESS ? status : ret;
+      std::fprintf(stderr, "%s:%d (%s): Ascend attention task failed: %d.\n",
+                   __FILE__, __LINE__, __func__, static_cast<int>(err));
+      assert(false && "Ascend attention task failed");
+      std::abort();
+    }
+    if (recording_group) {
+      if (!group)
+        std::fprintf(stderr,
+                     "%s:%d (%s): Missing Ascend attention task group.\n",
+                     __FILE__, __LINE__, __func__);
+      assert(false && "missing Ascend attention task group");
+      std::abort();
+      capture->BeforeReplay([=] {
+        RunFiaVendor(q, k_cache, v_cache, cache_seqlens, scalar_cache_seqlens,
+                     softmax_scale, out, lengths, nullptr, group);
+      });
+    }
   }
 
   void RunVendor(const Tensor q, const Tensor k_cache, const Tensor v_cache,
@@ -366,8 +524,11 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
     };
     if (ret != ACL_SUCCESS) {
       destroy_args();
-      throw std::runtime_error("Ascend attention workspace query failed: " +
-                               std::to_string(ret));
+      std::fprintf(stderr,
+                   "%s:%d (%s): Ascend attention workspace query failed: %d.\n",
+                   __FILE__, __LINE__, __func__, static_cast<int>(ret));
+      assert(false && "Ascend attention workspace query failed");
+      std::abort();
     }
 
     auto& arena = ascend::GetWorkspacePool().Ensure(stream, workspace_size);
@@ -383,13 +544,19 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
     }
     destroy_args();
     if (status != ACL_SUCCESS || ret != ACL_SUCCESS) {
-      throw std::runtime_error(
-          "Ascend attention task failed: " +
-          std::to_string(status != ACL_SUCCESS ? status : ret));
+      const auto err = status != ACL_SUCCESS ? status : ret;
+      std::fprintf(stderr, "%s:%d (%s): Ascend attention task failed: %d.\n",
+                   __FILE__, __LINE__, __func__, static_cast<int>(err));
+      assert(false && "Ascend attention task failed");
+      std::abort();
     }
     if (recording_group) {
       if (!group)
-        throw std::runtime_error("missing Ascend attention task group");
+        std::fprintf(stderr,
+                     "%s:%d (%s): Missing Ascend attention task group.\n",
+                     __FILE__, __LINE__, __func__);
+      assert(false && "missing Ascend attention task group");
+      std::abort();
       capture->BeforeReplay([=] {
         RunVendor(q, k_cache, v_cache, cache_seqlens, scalar_cache_seqlens,
                   block_table, softmax_scale, out, lengths, nullptr, group);
@@ -581,19 +748,28 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
            !cache_leftpad.has_value() && !alibi_slopes.has_value() &&
            "Ascend `FlashAttnWithKvcache` received an unsupported optional "
            "tensor");
-    assert(window_size == std::vector<int64_t>({-1, -1}) && softcap == 0.0 &&
-           num_splits == 0 && !return_softmax_lse && !softmax_lse.has_value() &&
+    assert(window_size.size() == 2 && window_size[0] >= -1 &&
+           window_size[1] >= -1 && softcap == 0.0 && num_splits == 0 &&
+           !return_softmax_lse && !softmax_lse.has_value() &&
            "Ascend `FlashAttnWithKvcache` received unsupported options");
   }
 
-  enum class Kernel { kVendor, kFai, kPaged };
+  enum class Kernel { kVendor, kFiaVendor, kFai, kPaged };
   Kernel kernel_{Kernel::kVendor};
   std::optional<Tensor> vendor_lengths_;
   std::shared_ptr<const int32_t> host_lengths_;
   bool paged_{false};
+  bool causal_{false};
+  bool use_fia_vendor_{false};
+  std::vector<int64_t> window_size_;
+  int64_t pre_tokens_{0};
+  int64_t next_tokens_{0};
+  int64_t sparse_mode_{0};
   mutable ascend::AclTensorCache query_cache_;
   mutable ascend::AclTensorCache out_cache_;
   mutable ascend::AclTensorCache block_table_cache_;
+  mutable ascend::AclTensorCache dense_key_cache_;
+  mutable ascend::AclTensorCache dense_value_cache_;
   void* fai_tiling_ = nullptr;
   mutable std::vector<int32_t> seq_i32_host_;
   mutable std::vector<int64_t> seq_i64_host_;
