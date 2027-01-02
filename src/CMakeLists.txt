@@ -280,7 +280,7 @@ if(WITH_NVIDIA)
     # vendor subtrees (hygon/iluvatar/metax/moore); drop them so their symbols
     # are not defined twice when those backends are also enabled.
     list(FILTER NVIDIA_SOURCES EXCLUDE REGEX
-        ".*/native/cuda/(hygon|iluvatar|metax|moore|thead|cambricon|ascend)/.*")
+        ".*/native/cuda/(hygon|iluvatar|mars|metax|moore|thead|cambricon|ascend)/.*")
     # Optional pinned kernels have their own include closure and CUDA TUs.
     list(FILTER NVIDIA_SOURCES EXCLUDE REGEX "/ops/flash_attn_with_kvcache/")
     list(FILTER NVIDIA_SOURCES EXCLUDE REGEX "/ops/flash_attn_varlen_func/")
@@ -1233,6 +1233,32 @@ if(WITH_CAMBRICON AND TORCH_SOURCES)
     list(APPEND TORCH_INCLUDE_DIRS "${_torch_mlu_include_dir}")
     list(APPEND TORCH_LIBRARIES "${TORCH_MLU_LIB}")
     list(APPEND TORCH_RUNTIME_DIRS "${_torch_mlu_library_dir}")
+endif()
+
+if(WITH_MARS AND WITH_TORCH)
+    execute_process(
+        COMMAND "${_TORCH_PYTHON}" -c
+            "import importlib.util, os; print(os.path.realpath(importlib.util.find_spec('flash_attn_2_cuda').origin))"
+        OUTPUT_VARIABLE _mars_flash_attn_library
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE _mars_flash_attn_result
+    )
+    if(NOT _mars_flash_attn_result EQUAL 0 OR NOT _mars_flash_attn_library)
+        message(FATAL_ERROR
+            "WITH_MARS with WITH_TORCH requires the `flash_attn_2_cuda` Python extension.")
+    endif()
+    get_filename_component(_mars_flash_attn_dir
+        "${_mars_flash_attn_library}" DIRECTORY)
+    add_library(infini_ops_mars_flash_attn UNKNOWN IMPORTED)
+    set_target_properties(infini_ops_mars_flash_attn PROPERTIES
+        IMPORTED_LOCATION "${_mars_flash_attn_library}")
+    target_link_libraries(infiniops PRIVATE infini_ops_mars_flash_attn)
+    set_property(TARGET infiniops APPEND PROPERTY LINK_DEPENDS
+        "${_mars_flash_attn_library}")
+    set_property(TARGET infiniops APPEND PROPERTY BUILD_RPATH
+        "${_mars_flash_attn_dir}")
+    list(APPEND TORCH_RUNTIME_DIRS "${_mars_flash_attn_dir}")
+    message(STATUS "Using Mars `flash_attn` library: ${_mars_flash_attn_library}")
 endif()
 
 if(TORCH_SOURCES)
