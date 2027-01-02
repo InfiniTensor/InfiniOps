@@ -237,3 +237,15 @@ def _torch_mul_scalar(input, out, *, alpha):
     out.copy_(res.to(out.dtype))
 
     return out
+
+
+@pytest.mark.parametrize("dtype", (torch.float32, torch.bfloat16))
+@pytest.mark.parametrize("layout", ("contiguous", "strided", "inplace"))
+def test_torch_scalar_mul_processes_entire_tensor(device, dtype, layout):
+    values = torch.arange(24, dtype=torch.float32, device=device).reshape(4, 6)
+    values = values.to(dtype)
+    x = values if layout != "strided" else values[:, ::2]
+    expected = x * 30.0
+    out = x if layout == "inplace" else torch.empty_like(x)
+    infini.ops.mul(x, 30.0, out, implementation_index=8, stream=get_stream(device))
+    torch.testing.assert_close(out, expected, rtol=0, atol=0)

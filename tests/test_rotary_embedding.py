@@ -13,6 +13,32 @@ _TEST_CASES = (
 )
 
 
+def test_staged_rotary_matches_bf16_hf_rounding(device, implementation_index):
+    if torch.device(device).type != "cuda" or implementation_index != 2:
+        pytest.skip("staged CUDA-compatible RoPE is implementation 2")
+
+    torch.manual_seed(42)
+    positions = torch.arange(27, dtype=torch.int64, device=device)
+    query = torch.randn(27, 16, 256, dtype=torch.bfloat16, device=device)
+    angle = torch.randn(27, 128, dtype=torch.float32, device=device)
+    cache = torch.cat((angle.cos(), angle.sin()), -1).to(torch.bfloat16)
+    cos = cache[:, :128, None].transpose(1, 2)
+    sin = cache[:, 128:, None].transpose(1, 2)
+    rotated = torch.cat((-query[..., 128:], query[..., :128]), dim=-1)
+    expected = query * torch.cat((cos, cos), -1) + rotated * torch.cat((sin, sin), -1)
+    infini.ops.rotary_embedding(
+        positions,
+        query,
+        None,
+        cache,
+        256,
+        True,
+        implementation_index=2,
+        stream=get_stream(device),
+    )
+    torch.testing.assert_close(query, expected, rtol=0, atol=0)
+
+
 @pytest.mark.parametrize(
     "positions_shape, structured, is_neox, rope_dim_offset, inverse",
     _TEST_CASES,

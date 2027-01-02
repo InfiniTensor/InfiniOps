@@ -12,7 +12,7 @@
 
 namespace infini::ops {
 
-template <typename Backend>
+template <typename Backend, bool kStagedRounding = false>
 class CudaRotaryEmbedding : public RotaryEmbedding {
  public:
   using RotaryEmbedding::RotaryEmbedding;
@@ -38,7 +38,8 @@ class CudaRotaryEmbedding : public RotaryEmbedding {
               key.has_value() ? reinterpret_cast<T*>(key->data()) : nullptr;
           auto launch = [&](auto neox_tag) {
             constexpr bool kIsNeox = decltype(neox_tag)::value;
-            RotaryEmbeddingKernel<Backend::kDeviceType, T, TCache, kIsNeox>
+            RotaryEmbeddingKernel<Backend::kDeviceType, T, TCache, kIsNeox,
+                                  kStagedRounding>
                 <<<static_cast<uint32_t>(num_tokens_), 256, 0, cuda_stream>>>(
                     reinterpret_cast<const int64_t*>(positions.data()),
                     reinterpret_cast<T*>(query.data()), key_data,

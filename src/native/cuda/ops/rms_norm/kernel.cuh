@@ -47,15 +47,17 @@ __global__ void RmsNormKernel(TData* __restrict__ y, int64_t stride_y_batch,
 
   __shared__ TCompute rms;
   if (threadIdx.x == 0) {
-    rms = Caster<kDev>::template Cast<TCompute>(
-        rsqrtf(ss / Caster<kDev>::template Cast<TCompute>(dim) + epsilon));
+    const TCompute mean_squared =
+        ss / Caster<kDev>::template Cast<TCompute>(dim) + epsilon;
+    rms = Caster<kDev>::template Cast<TCompute>(powf(mean_squared, -0.5F));
   }
   __syncthreads();
 
+  // Match PyTorch Gemma4 RMSNorm: `(x * pow(mean_squared, -0.5)) * weight`.
   for (size_t i = threadIdx.x; i < dim; i += block_size) {
     y_ptr[i] = Caster<kDev>::template Cast<TData>(
-        Caster<kDev>::template Cast<TCompute>(x_ptr[i]) *
-        Caster<kDev>::template Cast<TCompute>(w_ptr[i]) * rms);
+        Caster<kDev>::template Cast<TCompute>(x_ptr[i]) * rms *
+        Caster<kDev>::template Cast<TCompute>(w_ptr[i]));
   }
 }
 

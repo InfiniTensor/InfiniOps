@@ -38,8 +38,8 @@ class Div : public Operator<Div> {
 
   /// \deprecated Use the explicit-output constructor. This constructor will
   /// be removed in a future release.
-  [[deprecated("Use the `(input, other, out)` overload instead.")]]
-  Div(Tensor input, const Tensor other)
+  [[deprecated("Use the `(input, other, out)` overload instead.")]] Div(
+      Tensor input, const Tensor other)
       : input_shape_{input.shape()},
         input_strides_{input.strides()},
         input_type_{input.dtype()},
@@ -50,8 +50,8 @@ class Div : public Operator<Div> {
 
   /// \deprecated Use the explicit-output constructor. This constructor will
   /// be removed in a future release.
-  [[deprecated("Use the explicit-output rounding-mode overload instead.")]]
-  Div(Tensor input, const Tensor other,
+  [[deprecated("Use the explicit-output rounding-mode overload instead.")]] Div(
+      Tensor input, const Tensor other,
       const std::optional<std::string> rounding_mode)
       : input_shape_{input.shape()},
         input_strides_{input.strides()},
@@ -93,15 +93,21 @@ class Div : public Operator<Div> {
 
   /// \deprecated Use the explicit-output overload. This overload will be
   /// removed in a future release.
-  [[deprecated("Use `operator()(input, other, out)` instead.")]]
-  virtual void operator()(Tensor input, const Tensor other) const = 0;
+  // Forward deprecated 2-arg overloads in-place so generated Torch slot-8
+  // `Div` remains concrete without requiring duplicate backend stubs.
+  [[deprecated("Use `operator()(input, other, out)` instead.")]] virtual void
+  operator()(Tensor input, const Tensor other) const {
+    (*this)(input, other, input);
+  }
 
   /// \deprecated Use the explicit-output overload. This overload will be
   /// removed in a future release.
-  [[deprecated("Use the explicit-output rounding-mode overload instead.")]]
-  virtual void operator()(
-      Tensor input, const Tensor other,
-      const std::optional<std::string> rounding_mode) const = 0;
+  [[deprecated(
+      "Use the explicit-output rounding-mode overload instead.")]] virtual void
+  operator()(Tensor input, const Tensor other,
+             const std::optional<std::string> rounding_mode) const {
+    (*this)(input, other, rounding_mode, input);
+  }
 
   virtual void operator()(const Tensor input, const double other,
                           Tensor out) const = 0;
