@@ -14,6 +14,8 @@ class Operator<FusedAddRmsNorm, Device::Type::kMetax>
     : public CudaFusedAddRmsNorm<Runtime<Device::Type::kMetax>> {
  public:
   using CudaFusedAddRmsNorm<Runtime<Device::Type::kMetax>>::CudaFusedAddRmsNorm;
+
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

@@ -14,6 +14,8 @@ class Operator<Fill, Device::Type::kMetax>
     : public CudaFill<Runtime<Device::Type::kMetax>> {
  public:
   using CudaFill<Runtime<Device::Type::kMetax>>::CudaFill;
+
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

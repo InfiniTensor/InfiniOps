@@ -15,6 +15,8 @@ class Operator<ReshapeAndCacheFlash, Device::Type::kMetax>
  public:
   using CudaReshapeAndCacheFlash<
       Runtime<Device::Type::kMetax>>::CudaReshapeAndCacheFlash;
+
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

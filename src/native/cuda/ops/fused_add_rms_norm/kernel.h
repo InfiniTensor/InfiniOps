@@ -19,8 +19,13 @@ class CudaFusedAddRmsNorm : public FusedAddRmsNorm {
  public:
   using FusedAddRmsNorm::FusedAddRmsNorm;
 
+  bool capture_safe() const override { return true; }
+
   void operator()(Tensor input, Tensor residual,
                   const std::optional<Tensor> weight, float) const override {
+    if (num_tokens_ == 0) {
+      return;
+    }
     auto cuda_stream =
         static_cast<typename Backend::Stream>(stream_ ? stream_ : 0);
 
@@ -36,6 +41,30 @@ class CudaFusedAddRmsNorm : public FusedAddRmsNorm {
           auto weight_data = weight.has_value()
                                  ? reinterpret_cast<const T*>(weight->data())
                                  : nullptr;
+#if defined(WITH_METAX)
+          if constexpr (Backend::kDeviceType == Device::Type::kMetax &&
+                        (IsFP16<Backend::kDeviceType, T> ||
+                         IsBFloat16<Backend::kDeviceType, T>)) {
+            const int64_t si = input_strides_[input_strides_.size() - 2];
+            const int64_t sr = residual_strides_[residual_strides_.size() - 2];
+            const bool ok =
+                num_tokens_ <= 32 && dim_ >= 256 && dim_ <= 4096 &&
+                (dim_ % 8 == 0) && (si % 8 == 0) && (sr % 8 == 0) &&
+                ((reinterpret_cast<std::uintptr_t>(input.data()) % 16) == 0) &&
+                ((reinterpret_cast<std::uintptr_t>(residual.data()) % 16) ==
+                 0) &&
+                (weight_data == nullptr ||
+                 (reinterpret_cast<std::uintptr_t>(weight_data) % 16) == 0);
+            if (ok) {
+              FusedAddRmsNormCached512Kernel<Backend::kDeviceType, float, T>
+                  <<<static_cast<uint32_t>(num_tokens_), 512, 0, cuda_stream>>>(
+                      reinterpret_cast<T*>(input.data()), si,
+                      reinterpret_cast<T*>(residual.data()), sr, weight_data,
+                      static_cast<int>(dim_), epsilon_);
+              return;
+            }
+          }
+#endif
           FusedAddRmsNormKernel<kBlockSize, Backend::kDeviceType, float, T>
               <<<static_cast<uint32_t>(num_tokens_), kBlockSize, 0,
                  cuda_stream>>>(reinterpret_cast<T*>(input.data()),

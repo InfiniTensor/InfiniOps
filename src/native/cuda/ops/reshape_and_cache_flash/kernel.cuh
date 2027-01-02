@@ -39,6 +39,30 @@ __global__ void ReshapeAndCacheFlashKernel(
                  head_idx * v_cache_head_stride +
                  block_offset * v_cache_slot_stride;
 
+  constexpr std::size_t kElemsPerU4 = 16 / sizeof(Tdata);
+  if constexpr (sizeof(Tdata) == 2 || sizeof(Tdata) == 4) {
+    const bool u4_k = ((head_size % kElemsPerU4) == 0) &&
+                      ((reinterpret_cast<std::uintptr_t>(k_src) % 16) == 0) &&
+                      ((reinterpret_cast<std::uintptr_t>(k_dst) % 16) == 0);
+    const bool u4_v = ((v_head_size % kElemsPerU4) == 0) &&
+                      ((reinterpret_cast<std::uintptr_t>(v_src) % 16) == 0) &&
+                      ((reinterpret_cast<std::uintptr_t>(v_dst) % 16) == 0);
+    if (u4_k && u4_v) {
+      const std::size_t k_u4 = head_size / kElemsPerU4;
+      const std::size_t v_u4 = v_head_size / kElemsPerU4;
+      const auto* ks = reinterpret_cast<const uint4*>(k_src);
+      auto* kd = reinterpret_cast<uint4*>(k_dst);
+      for (std::size_t i = threadIdx.x; i < k_u4; i += kBlockSize) {
+        kd[i] = ks[i];
+      }
+      const auto* vs = reinterpret_cast<const uint4*>(v_src);
+      auto* vd = reinterpret_cast<uint4*>(v_dst);
+      for (std::size_t i = threadIdx.x; i < v_u4; i += kBlockSize) {
+        vd[i] = vs[i];
+      }
+      return;
+    }
+  }
   for (std::size_t i = threadIdx.x; i < head_size; i += kBlockSize) {
     k_dst[i] = k_src[i];
   }

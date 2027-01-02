@@ -57,6 +57,52 @@ class CudaRmsNorm : public RmsNorm {
               TypeMapType<Backend::kDeviceType, ListGet<1>(list_tag)>;
           constexpr int kBlockSize = ListGet<2>(list_tag);
 
+#if defined(WITH_METAX)
+          if constexpr (Backend::kDeviceType == Device::Type::kMetax &&
+                        (IsFP16<Backend::kDeviceType, T> ||
+                         IsBFloat16<
+                             Backend::kDeviceType,
+                             T>)&&(IsFP16<Backend::kDeviceType, TWeight> ||
+                                   IsBFloat16<Backend::kDeviceType, TWeight>)) {
+            if (num_blocks <= 32 && (dim_ == 256 || dim_ == 512) &&
+                (batch_size_ == 1 || stride_input_batch % 4 == 0) &&
+                (nhead_ == 1 || stride_input_nhead % 4 == 0) &&
+                (batch_size_ == 1 || stride_out_batch % 4 == 0) &&
+                (nhead_ == 1 || stride_out_nhead % 4 == 0) &&
+                ((reinterpret_cast<std::uintptr_t>(input.data()) % 8) == 0) &&
+                ((reinterpret_cast<std::uintptr_t>(weight.data()) % 8) == 0) &&
+                ((reinterpret_cast<std::uintptr_t>(out.data()) % 8) == 0)) {
+              RmsNorm1WaveExactKernel<Backend::kDeviceType, float, T, TWeight>
+                  <<<num_blocks, 64, 0, cuda_stream>>>(
+                      reinterpret_cast<T*>(out.data()), stride_out_batch,
+                      stride_out_nhead,
+                      reinterpret_cast<const T*>(input.data()),
+                      stride_input_batch, stride_input_nhead,
+                      reinterpret_cast<const TWeight*>(weight.data()), nhead_,
+                      static_cast<int>(dim_), eps);
+              return;
+            }
+            if (num_blocks <= 32 && dim_ > 512 && dim_ <= 4096 &&
+                (dim_ % 8 == 0) &&
+                (batch_size_ == 1 || stride_input_batch % 8 == 0) &&
+                (nhead_ == 1 || stride_input_nhead % 8 == 0) &&
+                (batch_size_ == 1 || stride_out_batch % 8 == 0) &&
+                (nhead_ == 1 || stride_out_nhead % 8 == 0) &&
+                ((reinterpret_cast<std::uintptr_t>(input.data()) % 16) == 0) &&
+                ((reinterpret_cast<std::uintptr_t>(weight.data()) % 16) == 0) &&
+                ((reinterpret_cast<std::uintptr_t>(out.data()) % 16) == 0)) {
+              RmsNormCached512Kernel<Backend::kDeviceType, float, T, TWeight>
+                  <<<num_blocks, 512, 0, cuda_stream>>>(
+                      reinterpret_cast<T*>(out.data()), stride_out_batch,
+                      stride_out_nhead,
+                      reinterpret_cast<const T*>(input.data()),
+                      stride_input_batch, stride_input_nhead,
+                      reinterpret_cast<const TWeight*>(weight.data()), nhead_,
+                      static_cast<int>(dim_), eps);
+              return;
+            }
+          }
+#endif
           RmsNormKernel<kBlockSize, Backend::kDeviceType, float, T, TWeight>
               <<<num_blocks, kBlockSize, 0, cuda_stream>>>(
                   reinterpret_cast<T*>(out.data()), stride_out_batch,

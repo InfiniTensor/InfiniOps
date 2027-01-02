@@ -14,6 +14,8 @@ class Operator<Embedding, Device::Type::kMetax>
     : public CudaEmbedding<Runtime<Device::Type::kMetax>> {
  public:
   using CudaEmbedding<Runtime<Device::Type::kMetax>>::CudaEmbedding;
+
+  bool capture_safe() const override { return !max_norm_.has_value(); }
 };
 
 }  // namespace infini::ops

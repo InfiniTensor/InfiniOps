@@ -19,7 +19,6 @@
 #include "data_type.h"
 #include "dispatcher.h"
 #include "linked/tvm_ffi/nvidia/ops/top_k_top_p_sampling_from_logits/flashinfer.h"
-#include "native/cpu/caster_.h"
 #include "native/cuda/nvidia/caster.cuh"
 #include "native/cuda/nvidia/runtime_.h"
 
@@ -125,8 +124,7 @@ class DeviceGuard {
   ~DeviceGuard() {
     if (!restore_) return;
     const auto status = cudaSetDevice(previous_device_);
-    ReportCuda(status,
-               "FlashInferSampling failed to restore the CUDA device");
+    ReportCuda(status, "FlashInferSampling failed to restore the CUDA device");
   }
 
  private:
@@ -147,8 +145,8 @@ class StreamGuard {
   ~StreamGuard() {
     const auto status =
         TVMFFIEnvSetStream(kDLCUDA, device_index_, previous_stream_, nullptr);
-    ReportTvmFfi(status,
-                 "FlashInferSampling failed to restore the TVM FFI CUDA stream");
+    ReportTvmFfi(
+        status, "FlashInferSampling failed to restore the TVM FFI CUDA stream");
   }
 
  private:
@@ -348,11 +346,9 @@ double ReadTopP(const Tensor tensor, Tensor::Size row) {
   const auto offset = row * tensor.stride(0);
   switch (tensor.dtype()) {
     case DataType::kFloat16:
-      return Caster<Device::Type::kCpu>::Cast<float>(
-          static_cast<const Float16*>(tensor.data())[offset]);
+      return static_cast<const Float16*>(tensor.data())[offset].ToFloat();
     case DataType::kBFloat16:
-      return Caster<Device::Type::kCpu>::Cast<float>(
-          static_cast<const BFloat16*>(tensor.data())[offset]);
+      return static_cast<const BFloat16*>(tensor.data())[offset].ToFloat();
     case DataType::kFloat32:
       return static_cast<const float*>(tensor.data())[offset];
     case DataType::kFloat64:
@@ -399,11 +395,9 @@ void Validate(const Tensor logits, const Tensor top_k, const Tensor top_p,
            top_p.dtype() == DataType::kFloat64) &&
               top_p.device().type() == Device::Type::kCpu,
           "FlashInferSampling requires host floating-point top-p");
-  Require(out.dtype() == DataType::kInt32 ||
-              out.dtype() == DataType::kInt64,
+  Require(out.dtype() == DataType::kInt32 || out.dtype() == DataType::kInt64,
           "FlashInferSampling requires int32 or int64 output");
-  Require(filter_apply_order == "top_k_first" ||
-              filter_apply_order == "joint",
+  Require(filter_apply_order == "top_k_first" || filter_apply_order == "joint",
           "FlashInferSampling requires top_k_first or joint filter order");
   Require(!check_nan, "FlashInferSampling does not support check_nan");
   if (indices) {
@@ -459,19 +453,16 @@ Operator<TopKTopPSamplingFromLogits, Device::Type::kNvidia, 16>::Operator(
   try {
     for (auto& slot : staging_slots_) {
       CheckCuda(
-          cudaMallocHost(
-              &slot.top_p,
-              static_cast<std::size_t>(batch_size_) * sizeof(float)),
+          cudaMallocHost(&slot.top_p,
+                         static_cast<std::size_t>(batch_size_) * sizeof(float)),
           "FlashInferSampling failed to allocate top-p staging");
       CheckCuda(
-          cudaMallocHost(
-              &slot.top_k,
-              static_cast<std::size_t>(batch_size_) * sizeof(int64_t)),
+          cudaMallocHost(&slot.top_k, static_cast<std::size_t>(batch_size_) *
+                                          sizeof(int64_t)),
           "FlashInferSampling failed to allocate top-k staging");
       CheckCuda(
-          cudaMallocHost(
-              &slot.indices,
-              static_cast<std::size_t>(batch_size_) * sizeof(int64_t)),
+          cudaMallocHost(&slot.indices, static_cast<std::size_t>(batch_size_) *
+                                            sizeof(int64_t)),
           "FlashInferSampling failed to allocate indices staging");
 
       cudaEvent_t event{nullptr};
@@ -563,8 +554,7 @@ void Operator<TopKTopPSamplingFromLogits, Device::Type::kNvidia,
               logits.size(1) == vocab_size_ && logits.dtype() == dtype_ &&
               logits.device().type() == Device::Type::kNvidia &&
               logits.device().index() == device_index_ && top_k.ndim() == 1 &&
-              top_k.size(0) == batch_size_ &&
-              top_k.dtype() == top_k_dtype_ &&
+              top_k.size(0) == batch_size_ && top_k.dtype() == top_k_dtype_ &&
               top_k.device().type() == Device::Type::kCpu &&
               top_p.ndim() == 1 && top_p.size(0) == batch_size_ &&
               top_p.dtype() == top_p_dtype_ &&
@@ -651,8 +641,7 @@ void Operator<TopKTopPSamplingFromLogits, Device::Type::kNvidia,
               ? value
               : static_cast<int64_t>(vocab_size_);
     }
-    top_k_bytes =
-        static_cast<std::size_t>(batch_size_) * sizeof(int64_t);
+    top_k_bytes = static_cast<std::size_t>(batch_size_) * sizeof(int64_t);
   } else {
     auto* top_k_int32 = reinterpret_cast<int32_t*>(slot->top_k);
     for (Tensor::Size row = 0; row < batch_size_; ++row) {
@@ -662,8 +651,7 @@ void Operator<TopKTopPSamplingFromLogits, Device::Type::kNvidia,
               ? static_cast<int32_t>(value)
               : static_cast<int32_t>(vocab_size_);
     }
-    top_k_bytes =
-        static_cast<std::size_t>(batch_size_) * sizeof(int32_t);
+    top_k_bytes = static_cast<std::size_t>(batch_size_) * sizeof(int32_t);
   }
 
   const void* staged_indices_data = indices ? indices->data() : nullptr;
@@ -769,8 +757,7 @@ void Operator<TopKTopPSamplingFromLogits, Device::Type::kNvidia,
               actual_offset);
   }
 
-  CheckCuda(cudaGetLastError(),
-            "FlashInferSampling CUDA kernel launch failed");
+  CheckCuda(cudaGetLastError(), "FlashInferSampling CUDA kernel launch failed");
 }
 
 }  // namespace infini::ops

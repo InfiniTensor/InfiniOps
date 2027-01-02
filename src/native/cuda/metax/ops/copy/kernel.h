@@ -14,6 +14,8 @@ class Operator<Copy, Device::Type::kMetax>
     : public CudaCopy<Runtime<Device::Type::kMetax>> {
  public:
   using CudaCopy<Runtime<Device::Type::kMetax>>::CudaCopy;
+
+  bool capture_safe() const override { return true; }
 };
 
 }  // namespace infini::ops

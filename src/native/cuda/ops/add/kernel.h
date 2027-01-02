@@ -1,6 +1,7 @@
 #ifndef INFINI_OPS_CUDA_ADD_KERNEL_H_
 #define INFINI_OPS_CUDA_ADD_KERNEL_H_
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -23,6 +24,10 @@ class CudaAdd : public Add {
   CudaAdd(const Tensor input, const Tensor other, const double alpha,
           Tensor out)
       : Add{input, other, alpha, out} {
+    if (output_size_ == 0 ||
+        (is_out_contiguous_ && is_input_contiguous_ && is_other_contiguous_)) {
+      return;
+    }
     const size_t shape_size = ndim_ * sizeof(*d_input_shape_);
     const size_t strides_size = ndim_ * sizeof(*d_input_strides_);
     const size_t metadata_size = 3 * (shape_size + strides_size);
@@ -87,6 +92,29 @@ class CudaAdd : public Add {
           T* d_out = reinterpret_cast<T*>(out.data());
           const T* d_input = reinterpret_cast<const T*>(input.data());
           const T* d_other = reinterpret_cast<const T*>(other.data());
+
+          if constexpr (Backend::kDeviceType == Device::Type::kMars ||
+                        Backend::kDeviceType == Device::Type::kMetax) {
+            if constexpr (IsFP16<Backend::kDeviceType, T> ||
+                          IsBFloat16<Backend::kDeviceType, T>) {
+              if (is_out_contiguous_ && is_input_contiguous_ &&
+                  is_other_contiguous_ && (output_size_ % 8 == 0) &&
+                  (reinterpret_cast<uintptr_t>(d_input) % 16 == 0) &&
+                  (reinterpret_cast<uintptr_t>(d_other) % 16 == 0) &&
+                  (reinterpret_cast<uintptr_t>(d_out) % 16 == 0)) {
+                const size_t nvec = output_size_ >> 3;
+                const unsigned vblocks = static_cast<unsigned>(
+                    std::min<size_t>((nvec + 255) / 256, 65535));
+                AddContiguousVec8Kernel<Backend::kDeviceType, T>
+                    <<<vblocks, 256, 0, cuda_stream>>>(
+                        reinterpret_cast<const uint4*>(d_input),
+                        reinterpret_cast<const uint4*>(d_other),
+                        reinterpret_cast<uint4*>(d_out),
+                        static_cast<float>(alpha), nvec);
+                return;
+              }
+            }
+          }
 
           AddKernel<Backend::kDeviceType, T, kBlockSize>
               <<<gridDims, blockDims, 0, cuda_stream>>>(

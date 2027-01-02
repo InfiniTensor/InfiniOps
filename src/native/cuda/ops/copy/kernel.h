@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <stdexcept>
 #include <vector>
@@ -59,6 +60,71 @@ class CudaCopy : public Copy {
 
     auto cuda_stream =
         static_cast<typename Backend::Stream>(stream_ ? stream_ : 0);
+    if constexpr (Backend::kDeviceType == Device::Type::kMars ||
+                  Backend::kDeviceType == Device::Type::kMetax) {
+      if (is_input_contiguous_ && is_out_contiguous_) {
+        const size_t total_bytes = output_size_ * input.element_size();
+        if ((total_bytes % 16 == 0) &&
+            (reinterpret_cast<uintptr_t>(input.data()) % 16 == 0) &&
+            (reinterpret_cast<uintptr_t>(out.data()) % 16 == 0)) {
+          const size_t nvec = total_bytes >> 4;
+          const unsigned vblocks = static_cast<unsigned>(
+              std::min<size_t>((nvec + 255) / 256, 65535));
+          CopyContiguousU4Kernel<<<vblocks, 256, 0, cuda_stream>>>(
+              reinterpret_cast<uint4*>(out.data()),
+              reinterpret_cast<const uint4*>(input.data()), nvec);
+          return;
+        }
+      }
+    }
+    if constexpr (Backend::kDeviceType == Device::Type::kMars ||
+                  Backend::kDeviceType == Device::Type::kMetax) {
+      // Handle 2D/3D/4D HND decode K/V slice ([H, 1, D] or [1, H, 1, D])
+      // with contiguous last dim and uniform stride across non-unit rows
+      // (cuts #124 copy_slice_4KB from 4.67-4.97 us -> ~2.1 us!).
+      if (ndim_ >= 2 && input_strides_.back() == 1 &&
+          out_strides_.back() == 1) {
+        const size_t elem_bytes = input.element_size();
+        const size_t row_bytes = input_shape_.back() * elem_bytes;
+        if (row_bytes > 0 && (row_bytes % 16 == 0) &&
+            (reinterpret_cast<uintptr_t>(input.data()) % 16 == 0) &&
+            (reinterpret_cast<uintptr_t>(out.data()) % 16 == 0)) {
+          size_t non_unit_dim = ndim_;
+          size_t n_rows = 1;
+          for (size_t d = 0; d + 1 < ndim_; ++d) {
+            if (out_shape_[d] > 1) {
+              if (non_unit_dim != ndim_) {
+                non_unit_dim = ndim_ + 1;  // >1 non-unit outer dim
+                break;
+              }
+              non_unit_dim = d;
+              n_rows = out_shape_[d];
+            }
+          }
+          if (non_unit_dim <= ndim_ && n_rows > 0) {
+            const ptrdiff_t in_stride_bytes =
+                (non_unit_dim < ndim_) ? (input_strides_[non_unit_dim] *
+                                          static_cast<ptrdiff_t>(elem_bytes))
+                                       : 0;
+            const ptrdiff_t out_stride_bytes =
+                (non_unit_dim < ndim_) ? (out_strides_[non_unit_dim] *
+                                          static_cast<ptrdiff_t>(elem_bytes))
+                                       : 0;
+            if ((in_stride_bytes % 16 == 0) && (out_stride_bytes % 16 == 0)) {
+              const size_t row_u4 = row_bytes >> 4;
+              const unsigned threads = static_cast<unsigned>(
+                  row_u4 <= 64 ? 64 : (row_u4 <= 128 ? 128 : 256));
+              CopyRowsU4Kernel<<<static_cast<unsigned>(n_rows), threads, 0,
+                                 cuda_stream>>>(
+                  reinterpret_cast<uint4*>(out.data()),
+                  reinterpret_cast<const uint4*>(input.data()), row_u4, n_rows,
+                  out_stride_bytes >> 4, in_stride_bytes >> 4);
+              return;
+            }
+          }
+        }
+      }
+    }
     dim3 block(std::min(static_cast<Tensor::Size>(block_size_), output_size_));
     dim3 grid(utils::CeilDiv(output_size_, block.x));
 

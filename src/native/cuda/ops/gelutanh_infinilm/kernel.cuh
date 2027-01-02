@@ -48,6 +48,26 @@ __global__ void GelutanhInfinilmKernel(
   }
 }
 
+template <Device::Type kDev, typename T>
+__global__ void GelutanhContiguousVec8Kernel(uint4* __restrict__ out,
+                                             const uint4* __restrict__ input,
+                                             size_t nvec) {
+  const size_t start =
+      static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  const size_t step = static_cast<size_t>(gridDim.x) * blockDim.x;
+  for (size_t i = start; i < nvec; i += step) {
+    const uint4 iv = input[i];
+    uint4 ov;
+    const auto* ib = reinterpret_cast<const T*>(&iv);
+    auto* ob = reinterpret_cast<T*>(&ov);
+#pragma unroll
+    for (int j = 0; j < 8; ++j) {
+      ob[j] = GeluTanhApprox<kDev>(ib[j]);
+    }
+    out[i] = ov;
+  }
+}
+
 }  // namespace infini::ops
 
 #endif
