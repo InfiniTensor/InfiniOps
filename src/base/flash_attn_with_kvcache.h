@@ -95,11 +95,14 @@ class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
         q.size(2) == 0 || k_cache.size(0) == 0 || k_cache.size(1) == 0 ||
         k_cache.size(2) == 0 || q.size(2) % k_cache.size(2) != 0 ||
         q.size(3) == 0 || q.size(3) != k_cache.size(3) ||
-        // The 256 caps cover the pinned kernels; the MLA layout is exactly
-        // the packed latent pair the MLA provider serves (576/512 for 021),
-        // since every provider here reads K, V, and O through one head
-        // dimension and any other differing k/v head dims stay rejected.
-        (q.size(3) == v_cache.size(3) && q.size(3) > 256) ||
+        // The 256 caps cover the pinned kernels; the native NVIDIA GQA decode
+        // provider additionally serves 512-wide heads for Gemma 4
+        // full-attention layers. The MLA layout is exactly the packed latent
+        // pair the MLA provider serves (576/512 for 021), since every provider
+        // here reads K, V, and O through one head dimension and any other
+        // differing k/v head dims stay rejected.
+        (q.size(3) == v_cache.size(3) && q.size(3) > 256 &&
+         !(q.device().type() == Device::Type::kNvidia && q.size(3) <= 512)) ||
         v_cache.size(3) == 0 ||
         (q.size(3) != v_cache.size(3) &&
          (q.size(3) != 576 || v_cache.size(3) != 512)) ||
@@ -369,10 +372,12 @@ class FlashAttnWithKvcache : public Operator<FlashAttnWithKvcache> {
            "`FlashAttnWithKvcache` requires compatible Q and KV heads");
     assert(head_size_ > 0 &&
            (q.size(3) == v_cache.size(3)
-                ? head_size_ <= 256
+                ? (head_size_ <= 256 ||
+                   (q.device().type() == Device::Type::kNvidia &&
+                    head_size_ <= 512))
                 : (head_size_ == 576 && v_cache.size(3) == 512)) &&
            "`FlashAttnWithKvcache` requires a head dimension no greater than "
-           "256, or the exact packed latent pair (576/512)");
+           "256 (512 on NVIDIA), or the exact packed latent pair (576/512)");
     assert(v_cache.size(3) > 0 &&
            "`FlashAttnWithKvcache` requires a non-empty value head dimension");
     assert((out.shape() ==
